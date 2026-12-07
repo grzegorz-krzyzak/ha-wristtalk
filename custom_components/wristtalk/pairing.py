@@ -60,6 +60,11 @@ def _plain(value: Any, unsafe: re.Pattern[str], limit: int) -> str:
     return " ".join(text.split())[:limit]
 
 
+def plain_version(value: Any) -> str:
+    """A watch app's version as the watch sends it: digits and dots only, at most 32 characters."""
+    return _plain(value, _UNSAFE_VERSION, 32)
+
+
 class PairingError(Exception):
     """A pairing request is refused; `code` is the error the watch receives."""
 
@@ -172,7 +177,7 @@ class PairingWindow:
             code=code,
             unique_id=unique_id,
             model=_plain(data.get("model"), _UNSAFE_MODEL, 64),
-            app_version=_plain(data.get("app"), _UNSAFE_VERSION, 32),
+            app_version=plain_version(data.get("app")),
         )
         self._requests[request.pair_id] = request
         self._requested.set()

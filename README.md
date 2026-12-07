@@ -72,10 +72,10 @@ previous request, with when Home Assistant got and answered each one - for measu
 the phone. The integration stores neither; Home Assistant's recorder keeps events like any other, by
 its own settings (it can exclude them).
 
-**Diagnostics.** A watch's device page -> the three dots -> **Download diagnostics**: what the
-integration knows of the watch (model, app version, pairing, its settings) and its last 10 commands -
-how each ended and its requests' timing, from memory (a restart clears them). No command or reply
-text, no watch identifier, no key.
+**Diagnostics.** A watch's device page -> the three dots -> **Download diagnostics** (or the
+integration's three dots, for every watch at once): what the integration knows of the watch (model,
+app version, pairing, its settings) and its last 10 commands - how each ended and its requests'
+timing, from memory (a restart clears them). No command or reply text, no watch identifier, no key.
 
 ## Replies on the watch
 

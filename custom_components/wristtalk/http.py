@@ -17,6 +17,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import (
     API_BASE,
     DOMAIN,
+    HEADER_APP,
     HEADER_FINAL,
     HEADER_KEY,
     HEADER_PROTOCOL,
@@ -34,7 +35,7 @@ from .const import (
 from .entity import entity_prefix
 from .pairing import PairingError, key_matches
 from .session import MAX_CHUNK_BYTES, SessionError
-from .watch_state import async_needs_pairing
+from .watch_state import async_app_version, async_needs_pairing
 
 MAX_REQUEST_BYTES = MAX_CHUNK_BYTES
 # A pairing request is a few short fields; anything larger is not read (no key needed to send it)
@@ -153,6 +154,15 @@ def authenticated_watch(
     return found
 
 
+def _known_watch(hass: HomeAssistant, request: web.Request) -> ConfigSubentry | None:
+    """The authenticated watch, its app version noted from the request (an updated app)."""
+    watch = authenticated_watch(hass, request)
+    entry = _entry(hass)
+    if watch is not None and entry is not None:
+        async_app_version(hass, entry, watch, request.headers.get(HEADER_APP, ""))
+    return watch
+
+
 async def _read_body(request: web.Request, limit: int) -> bytes | None:
     """The whole body, or None when it is larger than `limit`.
 
@@ -234,7 +244,7 @@ class PingView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         if (error := _protocol_error(request)) is not None:
             return error
-        if authenticated_watch(hass, request) is None:
+        if _known_watch(hass, request) is None:
             # A watch proving it collected its key: the pairing flow stores it now
             data = _data(hass)
             key = request.headers.get(HEADER_KEY, "")
@@ -286,7 +296,7 @@ def _watch_context(hass: HomeAssistant, request: web.Request, session_id: str):
     if (error := _protocol_error(request)) is not None:
         return None, None, error
     data = _data(hass)
-    watch = authenticated_watch(hass, request)
+    watch = _known_watch(hass, request)
     if data is None or watch is None:
         return None, None, _no_access(hass, request)
     if not SESSION_ID.fullmatch(session_id):

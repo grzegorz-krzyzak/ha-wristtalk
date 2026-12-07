@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
@@ -17,7 +17,7 @@ from .const import (
     WATCH_NEEDS_PAIRING,
     WATCH_PAIRED_AT,
 )
-from .pairing import WatchRequest, hash_key
+from .pairing import WatchRequest, hash_key, plain_version
 
 
 def issue_id(subentry_id: str) -> str:
@@ -55,6 +55,25 @@ def async_paired_again(
     )
     ir.async_delete_issue(hass, DOMAIN, issue_id(subentry.subentry_id))
     async_dispatcher_send(hass, status_signal(subentry.subentry_id))
+
+
+@callback
+def async_app_version(
+    hass: HomeAssistant, entry: ConfigEntry, subentry: ConfigSubentry, sent: str
+) -> None:
+    """The watch app's version as its requests carry it: kept with the watch and on its device
+    card when it changed (an update of the app) - not only the one it had when it was paired."""
+    version = plain_version(sent)
+    if not version or version == subentry.data.get(WATCH_APP):
+        return
+    hass.config_entries.async_update_subentry(
+        entry, subentry, data={**subentry.data, WATCH_APP: version}
+    )
+    registry = dr.async_get(hass)
+    identifier = (DOMAIN, subentry.unique_id or subentry.subentry_id)
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        if identifier in device.identifiers:
+            registry.async_update_device(device.id, sw_version=version)
 
 
 @callback

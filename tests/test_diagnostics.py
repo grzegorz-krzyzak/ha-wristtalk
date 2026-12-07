@@ -11,6 +11,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.components.diagnostics import (
+    get_diagnostics_for_config_entry,
     get_diagnostics_for_device,
 )
 
@@ -22,7 +23,7 @@ from .test_command import (  # the fixtures too: a paired watch and the fake pip
     pipeline,  # noqa: F401
     watch,  # noqa: F401
 )
-from .test_pairing import WATCH
+from .test_pairing import HEADERS, WATCH
 
 
 @pytest.fixture
@@ -57,7 +58,7 @@ async def test_the_watch_and_its_last_commands(
     assert data["protocol"] == 7
     assert data["integration"]
     assert data["watch"]["model"] == WATCH["model"]
-    assert data["watch"]["app_version"] == WATCH["app"]
+    assert data["watch"]["app_version"] == HEADERS["X-WT-App"]  # its requests' version
     assert data["watch"]["needs_pairing"] is False
     assert data["watch"]["paired_at"]
     assert data["watch"]["pipeline"] is not None
@@ -106,3 +107,29 @@ async def test_a_cancelled_command(
     data = await _diagnostics(hass, hass_client, entry)
     ((command),) = data["last_commands"]
     assert command["outcome"] == "cancelled"
+
+
+@pytest.mark.usefixtures("diagnostics_on")
+async def test_the_integration_s_diagnostics_hold_every_watch(
+    hass: HomeAssistant,
+    hass_client,
+    entry,
+    watch,
+    pipeline: FakePipeline,
+) -> None:
+    """The integration's own "Download diagnostics" (its menu): not an empty file."""
+    await _chunk(watch, "a1", 0, SPEECH + END, **{"X-WT-Ms": "1100"})
+    data = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert data["protocol"] == 7
+    assert data["integration"]
+    ((one),) = data["watches"]
+    device = await _diagnostics(hass, hass_client, entry)
+    assert (one["watch"], one["last_commands"]) == (
+        device["watch"],
+        device["last_commands"],
+    )
+    assert one["watch"]["model"] == WATCH["model"]
+    assert [c["session"] for c in one["last_commands"]] == ["a1"]
+    text = json.dumps(data)
+    for private in (pipeline.heard, pipeline.reply, WATCH["unique_id"], "key"):
+        assert private not in text
