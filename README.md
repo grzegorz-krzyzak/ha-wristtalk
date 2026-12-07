@@ -65,8 +65,17 @@ integration's files (the Marketplace, HACS, or `config/custom_components/wristta
 restart Home Assistant. The watch app on the watch only says it needs pairing.
 
 The integration fires the event `wristtalk_command_run` when a watch's command starts a pipeline
-run (the command's session, the watch's satellite entity and the run's start) - nothing is stored
-for it.
+run (the command's session, the watch's satellite entity and the run's start). When the command
+ends, it fires `wristtalk_command_timing` with the timing the watch app sends with each request of
+the command (from 1.7.2): the ms since START, the watch's clock time and the round trip of its
+previous request, with when Home Assistant got and answered each one - for measuring the way through
+the phone. The integration stores neither; Home Assistant's recorder keeps events like any other, by
+its own settings (it can exclude them).
+
+**Diagnostics.** A watch's device page -> the three dots -> **Download diagnostics**: what the
+integration knows of the watch (model, app version, pairing, its settings) and its last 10 commands -
+how each ended and its requests' timing, from memory (a restart clears them). No command or reply
+text, no watch identifier, no key.
 
 ## Replies on the watch
 
@@ -101,7 +110,7 @@ real ones (`.github/workflows/tests.yml`).
 
 ## Contact & support
 
-- **Something not working?** [Report it here](https://github.com/grzegorz-krzyzak/ha-wristtalk/issues) - one place for the integration and the watch app. Do not paste your house address.
+- **Something not working?** [Report it here](https://github.com/grzegorz-krzyzak/ha-wristtalk/issues) - one place for the integration and the watch app. Right after the problem, attach the watch's diagnostics (above). Do not paste your house address.
 - **No GitHub account, a question or an idea?** Write to [wristtalk.app@gmail.com](mailto:wristtalk.app@gmail.com).
 - **WristTalk is free.** If it is useful to you, you can support it on [GitHub Sponsors](https://github.com/sponsors/grzegorz-krzyzak).
 

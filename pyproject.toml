@@ -25,3 +25,4 @@ combine-as-imports = true
 "tests/conftest.py" = ["E402"]
 # A test makes its Ogg/Opus sample with ffmpeg once, before the code under test runs
 "tests/test_command.py" = ["ASYNC221"]
+"tests/test_empty_start.py" = ["ASYNC221"]

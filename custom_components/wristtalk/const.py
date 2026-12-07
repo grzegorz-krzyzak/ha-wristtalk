@@ -48,10 +48,21 @@ HEADER_TEXT_ONLY: Final = (
     "X-WT-Text-Only"  # first chunk: "1" = the pipeline ends at the agent
 )
 HEADER_FINAL: Final = "X-WT-Final"  # "1" = the user ended the command (START)
+# The watch's timing on a command's requests (optional, any protocol): ms since the command's START,
+# the watch's clock time in ms since 1970, the round trip of its previous request of the command,
+# and on "final" the ms since START of the press that ended listening
+HEADER_WATCH_MS: Final = "X-WT-Ms"
+HEADER_WATCH_TIME: Final = "X-WT-Time"
+HEADER_WATCH_RTT: Final = "X-WT-Rtt"
+HEADER_WATCH_END_MS: Final = "X-WT-End-Ms"
 
 # Fired when a pipeline run of a watch command starts: the command's session (as the watch names it)
 # and the run's start, so a log of pipeline runs can count them per command
 EVENT_COMMAND_RUN: Final = "wristtalk_command_run"
+# Fired when a command's session closes, if the watch sent its timing: each request of the command
+# with the watch's numbers and when Home Assistant got it and answered it (ms since 1970) - for
+# measuring the way through the phone
+EVENT_COMMAND_TIMING: Final = "wristtalk_command_timing"
 
 # The reply's voice, per watch: Opus bitrate - smaller arrives sooner through the phone (about
 # 13 kB/s on a fēnix 8), larger sounds better

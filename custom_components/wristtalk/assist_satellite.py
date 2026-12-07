@@ -86,6 +86,10 @@ class WristTalkSatellite(WatchEntity, AssistSatelliteEntity):
         return self._select_entity_id("pipeline")
 
     @property
+    def speech_quality_entity_id(self) -> str | None:
+        return self._select_entity_id("speech_quality")
+
+    @property
     def vad_sensitivity_entity_id(self) -> str | None:
         return self._select_entity_id("vad_sensitivity")
 
@@ -172,7 +176,7 @@ class WristTalkSatellite(WatchEntity, AssistSatelliteEntity):
 
     def _speech_bitrate(self) -> str:
         """The watch's "Reply voice quality" select, the default when it is not there yet."""
-        entity_id = self._select_entity_id("speech_quality")
+        entity_id = self.speech_quality_entity_id
         state = self.hass.states.get(entity_id) if entity_id else None
         quality = state.state if state is not None else SPEECH_QUALITY_DEFAULT
         return SPEECH_QUALITY_BITRATES.get(

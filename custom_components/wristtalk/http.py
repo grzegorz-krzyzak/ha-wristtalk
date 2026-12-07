@@ -5,6 +5,7 @@ from __future__ import annotations
 from http import HTTPStatus
 import json
 import re
+import time
 from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
@@ -20,6 +21,10 @@ from .const import (
     HEADER_KEY,
     HEADER_PROTOCOL,
     HEADER_TEXT_ONLY,
+    HEADER_WATCH_END_MS,
+    HEADER_WATCH_MS,
+    HEADER_WATCH_RTT,
+    HEADER_WATCH_TIME,
     MIN_PROTOCOL,
     PROTOCOL,
     RECOGNIZING_PROTOCOL,
@@ -38,8 +43,41 @@ MAX_PAIR_BODY_BYTES = 1024
 # run event, the database or the log
 SESSION_ID = re.compile(r"[0-9a-f]{1,32}")
 
+# The watch's timing headers: whole numbers up to this (ms since 1970 fit); anything else is left out
+MAX_TIMING_VALUE = 10**13
+TIMING_HEADERS = (
+    ("watch_ms", HEADER_WATCH_MS),
+    ("watch_time", HEADER_WATCH_TIME),
+    ("rtt", HEADER_WATCH_RTT),
+    ("end_ms", HEADER_WATCH_END_MS),
+)
+
 if TYPE_CHECKING:
     from . import WristTalkData
+
+
+def _now_ms() -> int:
+    return round(time.time() * 1000)
+
+
+def _timing(
+    request: web.Request, kind: str, arrived: int, **extra: int
+) -> dict[str, Any] | None:
+    """The watch's timing of one request with when it arrived; None when it sent none."""
+    values: dict[str, Any] = {}
+    for name, header in TIMING_HEADERS:
+        raw = request.headers.get(header, "")
+        if raw.isdigit() and int(raw) <= MAX_TIMING_VALUE:
+            values[name] = int(raw)
+    if not values:
+        return None
+    return {"request": kind, **extra, **values, "ha_time": arrived}
+
+
+def _done(entry: dict[str, Any] | None) -> None:
+    """When Home Assistant answered the request (a long poll waits)."""
+    if entry is not None:
+        entry["ha_done"] = _now_ms()
 
 
 def _reply(data: dict[str, Any], status: int = HTTPStatus.OK) -> web.Response:
@@ -266,6 +304,7 @@ class CommandView(HomeAssistantView):
     async def post(
         self, request: web.Request, session_id: str, offset: str
     ) -> web.Response:
+        arrived = _now_ms()
         hass: HomeAssistant = request.app["hass"]
         data, watch, error = _watch_context(hass, request, session_id)
         if error is not None:
@@ -294,11 +333,14 @@ class CommandView(HomeAssistantView):
                 text_only=request.headers.get(HEADER_TEXT_ONLY) == "1",
                 final=request.headers.get(HEADER_FINAL) == "1",
             )
-            await session.feed(
-                position, body, final=request.headers.get(HEADER_FINAL) == "1"
-            )
+            final = request.headers.get(HEADER_FINAL) == "1"
+            kind = "final" if final else "chunk" if body else "start"
+            entry = _timing(request, kind, arrived, offset=position, size=len(body))
+            session.note_timing(entry)
+            await session.feed(position, body, final=final)
             early = int(request.headers[HEADER_PROTOCOL]) >= RECOGNIZING_PROTOCOL
             response = _reply(await session.chunk_reply(early_signal=early))
+            _done(entry)
         except SessionError as err:
             response = _error(err.code, err.status)
         return _answer(hass, request, response)
@@ -313,11 +355,14 @@ class CancelView(HomeAssistantView):
     requires_auth = False
 
     async def post(self, request: web.Request, session_id: str) -> web.Response:
+        arrived = _now_ms()
         hass: HomeAssistant = request.app["hass"]
         data, watch, error = _watch_context(hass, request, session_id)
         if error is not None:
             return error
-        state, heard = await data.sessions.cancel(watch.subentry_id, session_id)
+        state, heard = await data.sessions.cancel(
+            watch.subentry_id, session_id, _timing(request, "cancel", arrived)
+        )
         answer = {"state": state, "heard": heard} if heard else {"state": state}
         return _answer(hass, request, _reply(answer))
 
@@ -330,14 +375,17 @@ class ReplyView(HomeAssistantView):
     requires_auth = False
 
     async def post(self, request: web.Request, session_id: str) -> web.Response:
+        arrived = _now_ms()
         hass: HomeAssistant = request.app["hass"]
         data, watch, error = _watch_context(hass, request, session_id)
         if error is not None:
             return error
         try:
-            response = _reply(
-                await data.sessions.get(watch.subentry_id, session_id).reply_result()
-            )
+            session = data.sessions.get(watch.subentry_id, session_id)
+            entry = _timing(request, "reply", arrived)
+            session.note_timing(entry)
+            response = _reply(await session.reply_result())
+            _done(entry)
         except SessionError as err:
             response = _error(err.code, err.status)
         return _answer(hass, request, response)
@@ -351,12 +399,17 @@ class AudioView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request: web.Request, session_id: str) -> web.Response:
+        arrived = _now_ms()
         hass: HomeAssistant = request.app["hass"]
         data, watch, error = _watch_context(hass, request, session_id)
         if error is not None:
             return error
         try:
-            audio = await data.sessions.get(watch.subentry_id, session_id).audio()
+            session = data.sessions.get(watch.subentry_id, session_id)
+            entry = _timing(request, "audio", arrived)
+            session.note_timing(entry)
+            audio = await session.audio()
+            _done(entry)
         except SessionError as err:
             return _answer(hass, request, _error(err.code, err.status))
         return _answer(
@@ -376,6 +429,7 @@ class AudioPieceView(HomeAssistantView):
     async def get(
         self, request: web.Request, session_id: str, offset: str
     ) -> web.Response:
+        arrived = _now_ms()
         hass: HomeAssistant = request.app["hass"]
         data, watch, error = _watch_context(hass, request, session_id)
         if error is not None:
@@ -387,9 +441,13 @@ class AudioPieceView(HomeAssistantView):
         if position < 0:
             return _error("invalid_request", HTTPStatus.BAD_REQUEST)
         try:
-            piece = await data.sessions.get(watch.subentry_id, session_id).audio_piece(
-                position
-            )
+            session = data.sessions.get(watch.subentry_id, session_id)
+            entry = _timing(request, "audio", arrived, offset=position)
+            session.note_timing(entry)
+            piece = await session.audio_piece(position)
+            if entry is not None:
+                entry["size"] = len(piece)
+            _done(entry)
         except SessionError as err:
             return _answer(hass, request, _error(err.code, err.status))
         return _answer(

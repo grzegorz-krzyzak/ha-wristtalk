@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.assist_pipeline import PipelineEvent, PipelineEventType
 from homeassistant.core import HomeAssistant
 
+from .const import EVENT_COMMAND_TIMING
 from .decoder import Decoder
 from .speech import SpeechError, SpeechStream
 
@@ -57,6 +58,11 @@ HEARD_WAIT_SECONDS = 4.0
 # on which the command ended come back with the command, instead of the next one a second later
 END_GRACE_SECONDS = 0.2
 LONG_POLL_SECONDS = 4.0
+# A command's requests with the watch's timing kept for its event: a long command with its reply
+# voice in pieces makes about 40; the rest is dropped
+TIMING_ENTRIES = 100
+# The last commands of each watch in its diagnostics (memory only, gone at a restart)
+COMMANDS_IN_DIAGNOSTICS = 10
 STT_FAILED_ERROR = "stt-stream-failed"
 NOTHING_ERRORS = ("stt-no-text-recognized",)
 # STT failing is "nothing heard" twice in a row on a watch - a short noise before speech ends the
@@ -92,6 +98,7 @@ class CommandSession:
     started: float = field(default_factory=time.monotonic)
     heard: str | None = None
     reached_agent: bool = False  # the agent started: what it does may happen
+    cancelled: bool = False  # the watch's BACK stopped it
     gone_at: float | None = (
         None  # layer 2 cancelled it: no "final" after the cap (monotonic)
     )
@@ -123,6 +130,15 @@ class CommandSession:
     _tasks: list[asyncio.Task[Any]] = field(default_factory=list)
     _cap_handle: asyncio.TimerHandle | None = None
     _final_wait: asyncio.TimerHandle | None = None
+    # The watch's timing of the command's requests (EVENT_COMMAND_TIMING), at most TIMING_ENTRIES
+    timing: list[dict[str, Any]] = field(default_factory=list)
+    # The close reported (its event, the watch's history) - once: a close may start while another
+    # one runs (a command the watch left closing in the background, then the next command or BACK)
+    _reported: bool = False
+
+    def note_timing(self, entry: dict[str, Any] | None) -> None:
+        if entry is not None and len(self.timing) < TIMING_ENTRIES:
+            self.timing.append(entry)
 
     async def start(self) -> None:
         try:
@@ -170,6 +186,7 @@ class CommandSession:
         """The watch's cancel (BACK): stops the command unless the agent has it."""
         if self.heard or self.reached_agent:
             return TOO_LATE
+        self.cancelled = True
         await self.close()
         return self.outcome
 
@@ -424,6 +441,31 @@ class CommandSession:
             self.satellite.tts_response_finished()
         return data
 
+    def summary(self) -> dict[str, Any]:
+        """How the command ended and its requests' timing, for the watch's diagnostics: no text of
+        the command or the reply."""
+        if self.cancelled:
+            end = "cancelled"
+        elif self.gone_at is not None:
+            end = "gone"  # no "final" after the cap: the watch left it
+        elif self.error == "closed":
+            end = "closed"  # a new command or the unload before its end
+        elif self.error is not None:
+            end = "error"
+        elif self.nothing:
+            end = "nothing"
+        elif self.reply is not None:
+            end = "done"
+        else:
+            end = "closed"
+        return {
+            "session": self.session_id,
+            "outcome": end,
+            "error": self.error if end == "error" else None,
+            "text_only": self.text_only,
+            "requests": [dict(entry) for entry in self.timing],
+        }
+
     async def close(self) -> None:
         # Requests still waiting (a long poll, a chunk waiting for STT) answer now, not at their timeout
         if not self.finished:
@@ -444,6 +486,18 @@ class CommandSession:
         await asyncio.gather(*self._tasks, return_exceptions=True)
         if self._prepared is not None:
             await self._prepared.close()
+        if self._reported:
+            return
+        self._reported = True
+        if self.timing:
+            self.hass.bus.async_fire(
+                EVENT_COMMAND_TIMING,
+                {
+                    "session_id": self.session_id,
+                    "entity_id": self.satellite.entity_id,
+                    "requests": [dict(entry) for entry in self.timing],
+                },
+            )
         if self.on_closed is not None:
             self.on_closed(self)
 
@@ -462,9 +516,19 @@ class SessionManager:
         self._ended: dict[str, deque[str]] = {}
         # How each remembered ended session ended, for a repeated cancel and a late "final"
         self._outcomes: dict[str, dict[str, tuple[str, float | None, str]]] = {}
+        # Each watch's last commands, newest first (its diagnostics)
+        self._history: dict[str, deque[dict[str, Any]]] = {}
         # One start at a time per watch: the watch sends two chunks at once, and two first chunks
         # of a new command would otherwise both close the previous session and each start its own
         self._locks: dict[str, asyncio.Lock] = {}
+
+    def last_commands(self, watch_id: str) -> list[dict[str, Any]]:
+        """The watch's last commands, newest first - the one still running too."""
+        current = self._sessions.get(watch_id)
+        done = list(self._history.get(watch_id, ()))
+        return ([current.summary()] if current is not None else []) + done[
+            : COMMANDS_IN_DIAGNOSTICS - (current is not None)
+        ]
 
     def get(self, watch_id: str, session_id: str) -> CommandSession:
         session = self._sessions.get(watch_id)
@@ -489,7 +553,9 @@ class SessionManager:
                 watch_id, session_id, satellite, text_only=text_only, final=final
             )
 
-    async def cancel(self, watch_id: str, session_id: str) -> tuple[str, str]:
+    async def cancel(
+        self, watch_id: str, session_id: str, timing: dict[str, Any] | None = None
+    ) -> tuple[str, str]:
         """The watch's cancel: `cancelled` once nothing of the command can run, else `too_late` - with
         the text the agent has (the watch shows the command with its reply).
 
@@ -503,6 +569,7 @@ class SessionManager:
                 return known[0], known[2]
             current = self._sessions.get(watch_id)
             if current is not None and current.session_id == session_id:
+                current.note_timing(timing)
                 outcome = await current.cancel()
                 return outcome, (current.heard or "") if outcome == TOO_LATE else ""
             self._remember(watch_id, session_id, CANCELLED, None, "")
@@ -574,6 +641,9 @@ class SessionManager:
         if self._sessions.get(watch_id) is session:
             del self._sessions[watch_id]
         if remember:
+            self._history.setdefault(
+                watch_id, deque(maxlen=COMMANDS_IN_DIAGNOSTICS)
+            ).appendleft(session.summary())
             outcome = session.outcome
             heard = (session.heard or "") if outcome == TOO_LATE else ""
             self._remember(
