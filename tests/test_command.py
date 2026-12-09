@@ -1409,6 +1409,11 @@ async def test_an_empty_reply_has_no_voice(
 ) -> None:
     pipeline.reply = ""
     await _chunk(watch, "a1", 0, END)
+    # The reply says so: a watch asking for the voice would wait for it and say it did not arrive
+    reply = await watch["client"].post(
+        "/api/wristtalk/v1/reply/a1", headers=watch["headers"]
+    )
+    assert await reply.json() == {"reply": "", "audio": False, "protocol": 7}
     assert (await _piece(watch, "a1", 0))[0] == 404
     assert pipeline.encoders[0].stopped
 

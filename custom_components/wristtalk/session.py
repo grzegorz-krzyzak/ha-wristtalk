@@ -392,7 +392,12 @@ class CommandSession:
             async with asyncio.timeout(LONG_POLL_SECONDS):
                 await self._reply_event.wait()
         if self.reply is not None:
-            return {"reply": self.reply, "audio": not self.text_only}
+            # No voice of an empty reply (nothing to speak - `_speak` makes none): a watch told
+            # "audio" would wait for it and say it did not arrive
+            return {
+                "reply": self.reply,
+                "audio": not self.text_only and bool(self.reply),
+            }
         if self.error is not None:
             raise SessionError(self.error, self.error_status)
         if self.nothing:
