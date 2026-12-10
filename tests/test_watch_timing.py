@@ -11,7 +11,7 @@ from unittest.mock import patch
 from homeassistant.components.assist_pipeline import PipelineEvent, PipelineEventType
 from homeassistant.core import HomeAssistant
 import pytest
-from pytest_homeassistant_custom_component.common import async_capture_events
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.wristtalk import session as session_module
 from custom_components.wristtalk.const import EVENT_COMMAND_TIMING

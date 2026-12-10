@@ -26,7 +26,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.setup import async_setup_component
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.wristtalk.const import CONF_PIPELINE, CONF_URL, DOMAIN
 
@@ -43,9 +43,10 @@ class FakePipeline:
 PIPELINES = [FakePipeline("p-claude", "Claude"), FakePipeline("p-local", "Local")]
 
 
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    return
+@pytest.fixture
+def hass_config_dir(hass_tmp_config_dir: str) -> str:
+    """Each test's Home Assistant in a folder of its own (the voice components write their cache there)."""
+    return hass_tmp_config_dir
 
 
 @pytest.fixture(autouse=True)

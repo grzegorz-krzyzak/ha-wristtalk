@@ -21,7 +21,7 @@ the Open Home Foundation, Home Assistant or Garmin.
 
 ## Requirements
 
-- Home Assistant 2026.10 or newer with an Assist pipeline.
+- Home Assistant 2026.12 or newer with an Assist pipeline.
 - An **HTTPS** address with a trusted certificate (for example Home Assistant Cloud). The watch
   reaches Home Assistant through the phone, and iOS refuses plain `http://` - also at home.
 - A Garmin watch with Connect IQ API 6.0.3 (microphone and speaker for apps), e.g. fēnix 8.
@@ -33,11 +33,11 @@ the Open Home Foundation, Home Assistant or Garmin.
 The button opens the WristTalk repository in the Marketplace (or HACS) of your Home Assistant: install
 WristTalk and restart Home Assistant. Without it:
 
-Home Assistant 2026.11 or newer (HACS is built in as the **Marketplace**): Settings -> Marketplace ->
+Home Assistant 2026.12 or newer (HACS is built in as the **Marketplace**): Settings -> Marketplace ->
 **Add from link**, enter `https://github.com/grzegorz-krzyzak/ha-wristtalk`, install WristTalk and restart
 Home Assistant.
 
-Home Assistant 2026.10 with [HACS](https://hacs.xyz): HACS -> the three dots -> **Custom repositories**, add
+Or with the separate [HACS](https://hacs.xyz): HACS -> the three dots -> **Custom repositories**, add
 `https://github.com/grzegorz-krzyzak/ha-wristtalk` as an **Integration**, then install WristTalk and
 restart Home Assistant.
 
@@ -107,8 +107,9 @@ Tests run against the Home Assistant version they are pinned to:
 
 ```sh
 uv venv -p 3.14 .venv
-uv pip install -p .venv/bin/python pytest-homeassistant-custom-component==0.13.375  # HA 2026.10.4
-uv pip install -p .venv/bin/python hassil home-assistant-intents gazetteer-matcher mutagen ha-ffmpeg
+uv pip install -p .venv/bin/python pytest-homeassistant==2026.12.1  # its version = the Home Assistant it pins
+uv pip install -p .venv/bin/python hassil home-assistant-intents gazetteer-matcher mutagen ha-ffmpeg \
+    aiohasupervisor pytest-cov
 .venv/bin/python -m pytest -q --cov=custom_components.wristtalk
 uv pip install -p .venv/bin/python ruff  # lint and format, checked in CI as well
 .venv/bin/ruff check custom_components tests && .venv/bin/ruff format --check custom_components tests
