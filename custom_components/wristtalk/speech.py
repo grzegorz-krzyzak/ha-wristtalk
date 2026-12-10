@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from bisect import bisect_right
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine
 import contextlib
 import logging
 import struct
@@ -175,6 +175,10 @@ def create_encoder(binary: str, extension: str, bitrate: str) -> Encoder:
     return FfmpegEncoder(binary, extension, bitrate)
 
 
+class _Stalled(Exception):
+    """The TTS gave no audio for SYNTHESIS_STALL_SECONDS."""
+
+
 class SpeechError(Exception):
     """No piece to give; `code` and `status` as the watch receives them."""
 
@@ -195,7 +199,7 @@ class SpeechStream:
     def __init__(
         self,
         encoder: Encoder,
-        say: Callable[[str], AsyncIterator[bytes]],
+        say: Callable[[str], AsyncGenerator[bytes]],
         spawn: Callable[[Coroutine[Any, Any, Any]], asyncio.Task[Any]],
         name: str,
     ) -> None:
@@ -235,17 +239,33 @@ class SpeechStream:
         self._tasks.append(self._spawn(self._feed(text)))
 
     async def _feed(self, text: str) -> None:
-        chunks = aiter(self._say(text))
         try:
-            while True:
-                try:
-                    async with asyncio.timeout(SYNTHESIS_STALL_SECONDS):
-                        chunk = await anext(chunks)
-                except StopAsyncIteration:
-                    break
-                await self._encoder.feed(chunk)
+            # Closed however this ends: whatever cleanup the TTS stream has runs now, not when Python
+            # collects it
+            async with contextlib.aclosing(self._say(text)) as chunks:
+                while True:
+                    try:
+                        async with asyncio.timeout(SYNTHESIS_STALL_SECONDS) as stall:
+                            chunk = await anext(chunks)
+                    except StopAsyncIteration:
+                        break
+                    except TimeoutError as err:
+                        # Only our own limit is the stall; a TTS provider's own timeout is its error
+                        if stall.expired():
+                            raise _Stalled from err
+                        raise
+                    await self._encoder.feed(chunk)
         except (ConnectionResetError, BrokenPipeError):
             return  # ffmpeg is gone: its output tells how it ended
+        except _Stalled:
+            # A slow or unreachable TTS service, not a bug: a warning without a trace; what ffmpeg
+            # has comes out as a cut voice
+            _LOGGER.warning(
+                "WristTalk %s: speech synthesis gave no audio for %s s - the voice ends cut",
+                self._name,
+                SYNTHESIS_STALL_SECONDS,
+            )
+            self._source_failed = True
         except Exception:
             # ffmpeg ends as usual and gives what it has; its last page's end flag is left out,
             # so the watch plays it all and then hears "cut", not the end

@@ -383,7 +383,8 @@ async def test_window_times_out(
 async def test_window_taken_over_before_confirm(
     hass: HomeAssistant, entry, hass_client_no_auth
 ) -> None:
-    """A second "Add watch" replaces the window; the first flow cannot confirm any more."""
+    """A second "Add watch" replaces the window; the first flow cannot confirm any more, and the code
+    typed in it says another pairing took over - not "ended after 3 minutes"."""
     client = await hass_client_no_auth()
     first = await _start_add_watch(hass, entry)
     await _pair(client)
@@ -391,7 +392,7 @@ async def test_window_taken_over_before_confirm(
     await _start_add_watch(hass, entry)
     result = await _enter_code(hass, result["flow_id"], "123456")
     assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "expired"
+    assert result["reason"] == "taken_over"
     assert not entry.subentries
 
 
@@ -526,3 +527,54 @@ async def test_what_a_watch_says_about_itself_is_plain_text(
     # No dots in the model: the frontend turns "www.example.com" into a link by itself
     assert request.model == "fēnix 8 click(httpsexamplecom) bxb Title wwwexamplecom"
     assert request.app_version == "1.6.0.."
+
+
+async def test_a_second_pairing_ends_the_first_waiting_for_a_watch(
+    hass: HomeAssistant, entry, hass_client_no_auth
+) -> None:
+    """A second "Add watch" (another tab, the ⚙, Fix) takes the window: the first flow says so at
+    once - not "no watch asked within 3 minutes" when its window would have ended."""
+    first = await _start_add_watch(hass, entry)
+    second = await _start_add_watch(hass, entry)
+    await asyncio.sleep(
+        0.01
+    )  # not async_block_till_done: the second flow waits its 3 minutes
+    result = await hass.config_entries.subentries.async_configure(first["flow_id"])
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "taken_over"
+    hass.config_entries.subentries.async_abort(second["flow_id"])
+
+
+async def test_a_second_pairing_ends_the_first_waiting_for_the_key(
+    hass: HomeAssistant, entry, hass_client_no_auth
+) -> None:
+    client = await hass_client_no_auth()
+    first = await _start_add_watch(hass, entry)
+    pairing = await (await _pair(client)).json()
+    await _confirm(hass, first["flow_id"])
+    result = await _enter_code(hass, first["flow_id"], pairing["code"])
+    assert result["progress_action"] == "wait_key"
+    second = await _start_add_watch(hass, entry)
+    await asyncio.sleep(
+        0.01
+    )  # not async_block_till_done: the second flow waits its 3 minutes
+    result = await hass.config_entries.subentries.async_configure(first["flow_id"])
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "taken_over"
+    hass.config_entries.subentries.async_abort(second["flow_id"])
+    assert not entry.subentries
+
+
+async def test_a_woken_wait_does_not_take_the_new_windows_watch(
+    hass: HomeAssistant, entry
+) -> None:
+    """The first flow's wait, woken by the second window, must not see a watch asking that window
+    before it runs."""
+    window = entry.runtime_data.pairing
+    window.open("first")
+    waiting = asyncio.ensure_future(window.async_wait_for_watch())
+    await asyncio.sleep(0)
+    window.open("second")
+    window.request(WATCH)
+    assert await waiting is False
+    window.close("second")

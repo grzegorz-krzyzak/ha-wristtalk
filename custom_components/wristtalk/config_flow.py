@@ -232,7 +232,7 @@ class PairingSteps:
                 progress_task=self._wait_task,
             )
         if not self._wait_task.result():
-            return self.async_show_progress_done(next_step_id="timeout")  # type: ignore[attr-defined]
+            return self.async_show_progress_done(next_step_id=self._ended("timeout"))  # type: ignore[attr-defined]
         return self.async_show_progress_done(next_step_id="code")  # type: ignore[attr-defined]
 
     async def async_step_timeout(self, user_input: dict[str, Any] | None = None) -> Any:
@@ -251,8 +251,13 @@ class PairingSteps:
                 elif err.code == "too_many_codes":
                     return self.async_abort(reason=self._reason("too_many_codes"))  # type: ignore[attr-defined]
                 else:
-                    # The window ended (or another flow took it) while the code was being typed
-                    return self.async_abort(reason=self._reason("expired"))  # type: ignore[attr-defined]
+                    # The window ended, or another pairing took it, while the code was being typed
+                    ended = (
+                        "taken_over"
+                        if self._pairing.taken_over(self.flow_id)
+                        else "expired"
+                    )
+                    return self.async_abort(reason=self._reason(ended))  # type: ignore[attr-defined]
             else:
                 _LOGGER.debug(
                     "Pairing %s: code accepted, waiting for the key", self.flow_id
@@ -296,7 +301,8 @@ class PairingSteps:
             "collected" if self._key_task.result() else "not collected",
         )
         if not self._key_task.result():
-            return self.async_show_progress_done(next_step_id="not_collected")  # type: ignore[attr-defined]
+            ended = self._ended("not_collected")
+            return self.async_show_progress_done(next_step_id=ended)  # type: ignore[attr-defined]
         return self.async_show_progress_done(next_step_id="collected")  # type: ignore[attr-defined]
 
     async def async_step_collected(
@@ -305,6 +311,17 @@ class PairingSteps:
         assert self._watch is not None
         self._pairing.close(self.flow_id)
         return self._finish(self._watch)
+
+    def _ended(self, step_id: str) -> str:
+        """A wait that came back empty: another pairing took the window, or the wait's own ending."""
+        return "taken_over" if self._pairing.taken_over(self.flow_id) else step_id
+
+    async def async_step_taken_over(
+        self, user_input: dict[str, Any] | None = None
+    ) -> Any:
+        """Another pairing (another tab, the ⚙, Fix) took the window: that one goes on, this one ends.
+        The window is not this flow's, so nothing to close."""
+        return self.async_abort(reason=self._reason("taken_over"))  # type: ignore[attr-defined]
 
     async def async_step_not_collected(
         self, user_input: dict[str, Any] | None = None

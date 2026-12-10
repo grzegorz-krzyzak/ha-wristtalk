@@ -77,7 +77,9 @@
         "expired_again": "Parowanie wygasło po 3 minutach, zanim wpisano kod. Kliknij **⚙** przy zegarku jeszcze raz - zegarek pokaże nowy kod.",
         "too_many_codes_again": "Trzy razy wpisano błędny kod, więc parowanie zostało zamknięte. Kliknij **⚙** przy zegarku jeszcze raz.",
         "not_collected": "Zegarek nie odebrał klucza przed końcem parowania, więc nic nie zapisano. Otwórz WristTalk na zegarku i kliknij **+ Dodaj zegarek** jeszcze raz.",
-        "not_collected_again": "Zegarek nie odebrał klucza przed końcem parowania, więc nic nie zmieniono. Otwórz WristTalk na zegarku i kliknij **⚙** przy zegarku jeszcze raz."
+        "not_collected_again": "Zegarek nie odebrał klucza przed końcem parowania, więc nic nie zmieniono. Otwórz WristTalk na zegarku i kliknij **⚙** przy zegarku jeszcze raz.",
+        "taken_over": "Rozpoczęto inne parowanie, więc to zostało zamknięte. Dokończ tamto.",
+        "taken_over_again": "Rozpoczęto inne parowanie, więc to zostało zamknięte. Dokończ tamto."
       },
       "error": {
         "invalid_code": "Ten kod nie pasuje do żadnego zegarka, który poprosił o parowanie. Sprawdź kod na zegarku.",
@@ -154,7 +156,8 @@
           "too_many_codes": "Trzy razy wpisano błędny kod, więc parowanie zostało zamknięte. Kliknij **Napraw** jeszcze raz.",
           "watch_removed": "Tego zegarka nie ma już w WristTalk.",
           "expired": "Parowanie wygasło po 3 minutach, zanim wpisano kod. Kliknij **Napraw** jeszcze raz - zegarek pokaże nowy kod.",
-          "not_collected": "Zegarek nie odebrał klucza przed końcem parowania, więc nic nie zmieniono. Otwórz WristTalk na zegarku i kliknij **Napraw** jeszcze raz."
+          "not_collected": "Zegarek nie odebrał klucza przed końcem parowania, więc nic nie zmieniono. Otwórz WristTalk na zegarku i kliknij **Napraw** jeszcze raz.",
+          "taken_over": "Rozpoczęto inne parowanie, więc to zostało zamknięte. Dokończ tamto."
         }
       }
     }

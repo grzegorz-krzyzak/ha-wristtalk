@@ -11,13 +11,16 @@ from typing import Any
 from unittest.mock import patch
 
 from homeassistant.components.repairs import repairs_flow_manager
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers.entity import Entity
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from custom_components.wristtalk.const import DOMAIN, PAIRING_WINDOW, SUBENTRY_WATCH
+from custom_components.wristtalk.sensor import WatchStatusSensor
 
 from .test_command import watch_fixture
 from .test_pairing import (
@@ -409,3 +412,95 @@ async def test_the_watch_asks_while_pair_again_is_open(
     await hass.async_block_till_done()
     assert _status(hass, entry) == "paired"
     assert await _ping(client, key) == 200
+
+
+async def test_removing_the_integration_removes_the_watches_issues(
+    hass: HomeAssistant, entry, hass_client_no_auth
+) -> None:
+    """The integration removed while a watch waits to be paired again: no "Pair the watch again"
+    left behind in Repairs, pointing at a watch that is gone."""
+    old = await watch_fixture(hass, entry, hass_client_no_auth)
+    (subentry_id,) = entry.subentries
+    await old["client"].post(
+        "/api/wristtalk/v1/repair",
+        headers={**HEADERS_3, "X-WT-Key": old["headers"]["X-WT-Key"]},
+    )
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"needs_pairing_{subentry_id}")
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (
+        ir.async_get(hass).async_get_issue(DOMAIN, f"needs_pairing_{subentry_id}")
+        is None
+    )
+
+
+async def test_the_status_is_a_diagnostic_entity_added_the_usual_way(
+    hass: HomeAssistant, entry, hass_client_no_auth
+) -> None:
+    """The watch's status is about its connection: under Diagnostic on the device page; and its
+    added-to-hass hook runs Home Assistant's own first."""
+    added: list[Entity] = []
+    original = Entity.async_added_to_hass
+
+    async def spy(self: Entity) -> None:
+        added.append(self)
+        await original(self)
+
+    with patch.object(Entity, "async_added_to_hass", spy):
+        await watch_fixture(hass, entry, hass_client_no_auth)
+        await hass.async_block_till_done()
+    registry_entry = er.async_get(hass).async_get(
+        _entity_id(hass, entry, "sensor", "status")
+    )
+    assert registry_entry.entity_category is EntityCategory.DIAGNOSTIC
+    assert any(isinstance(entity, WatchStatusSensor) for entity in added)
+
+
+async def test_a_second_pairing_ends_pair_again(
+    hass: HomeAssistant, entry, hass_client_no_auth
+) -> None:
+    """The ⚙'s "Pair again" taken over by "+ Add watch": its own message ("taken_over_again")."""
+    await watch_fixture(hass, entry, hass_client_no_auth)
+    (subentry_id,) = entry.subentries
+    flows = hass.config_entries.subentries
+    first = await flows.async_init(
+        (entry.entry_id, SUBENTRY_WATCH),
+        context={"source": "reconfigure", "subentry_id": subentry_id},
+    )
+    second = await flows.async_init(
+        (entry.entry_id, SUBENTRY_WATCH), context={"source": "user"}
+    )
+    await asyncio.sleep(
+        0.01
+    )  # not async_block_till_done: the second flow waits its 3 minutes
+    result = await flows.async_configure(first["flow_id"])
+    assert (result["type"], result["reason"]) == (
+        FlowResultType.ABORT,
+        "taken_over_again",
+    )
+    flows.async_abort(second["flow_id"])
+
+
+async def test_a_second_pairing_ends_the_fix_in_repairs(
+    hass: HomeAssistant, entry, hass_client_no_auth
+) -> None:
+    assert await async_setup_component(hass, "repairs", {})
+    old = await watch_fixture(hass, entry, hass_client_no_auth)
+    (subentry_id,) = entry.subentries
+    await old["client"].post(
+        "/api/wristtalk/v1/repair",
+        headers={**HEADERS_3, "X-WT-Key": old["headers"]["X-WT-Key"]},
+    )
+    await hass.async_block_till_done()
+    flows = repairs_flow_manager(hass)
+    first = await flows.async_init(
+        DOMAIN, context={"issue_id": f"needs_pairing_{subentry_id}"}
+    )
+    second = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_WATCH), context={"source": "user"}
+    )
+    await asyncio.sleep(0.01)
+    result = await flows.async_configure(first["flow_id"])
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "taken_over")
+    hass.config_entries.subentries.async_abort(second["flow_id"])

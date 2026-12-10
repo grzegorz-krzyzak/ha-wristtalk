@@ -77,7 +77,9 @@
         "expired_again": "Pairing ended after 3 minutes, before the code was typed. Click the **⚙** next to the watch again - the watch shows a new code.",
         "too_many_codes_again": "A wrong code was entered 3 times, so pairing was closed. Click the **⚙** next to the watch again.",
         "not_collected": "The watch did not collect its key before pairing ended, so nothing was saved. Open WristTalk on the watch and click **+ Add watch** again.",
-        "not_collected_again": "The watch did not collect its key before pairing ended, so nothing changed. Open WristTalk on the watch and click the **⚙** next to the watch again."
+        "not_collected_again": "The watch did not collect its key before pairing ended, so nothing changed. Open WristTalk on the watch and click the **⚙** next to the watch again.",
+        "taken_over": "Another pairing was started, so this one was closed. Finish the other one.",
+        "taken_over_again": "Another pairing was started, so this one was closed. Finish the other one."
       },
       "error": {
         "invalid_code": "This code does not match any watch that asked to pair. Check the code on the watch.",
@@ -154,7 +156,8 @@
           "too_many_codes": "A wrong code was entered 3 times, so pairing was closed. Click **Fix** again.",
           "watch_removed": "The watch is no longer in WristTalk.",
           "expired": "Pairing ended after 3 minutes, before the code was typed. Click **Fix** again - the watch shows a new code.",
-          "not_collected": "The watch did not collect its key before pairing ended, so nothing changed. Open WristTalk on the watch and click **Fix** again."
+          "not_collected": "The watch did not collect its key before pairing ended, so nothing changed. Open WristTalk on the watch and click **Fix** again.",
+          "taken_over": "Another pairing was started, so this one was closed. Finish the other one."
         }
       }
     }

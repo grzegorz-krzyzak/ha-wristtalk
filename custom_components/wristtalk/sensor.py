@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -12,6 +13,9 @@ from . import WristTalkConfigEntry
 from .const import WATCH_NEEDS_PAIRING
 from .entity import WatchEntity, entity_prefix
 from .watch_state import status_signal
+
+# Nothing polls: the entities change on signals and the watch's requests, so no queue for their updates or actions
+PARALLEL_UPDATES = 0
 
 STATUS_PAIRED = "paired"
 STATUS_NEEDS_PAIRING = "needs_pairing"
@@ -35,6 +39,8 @@ class WatchStatusSensor(WatchEntity, SensorEntity):
 
     _attr_translation_key = "status"
     _attr_device_class = SensorDeviceClass.ENUM
+    # About the watch's connection, not the house: on the device page under Diagnostic, off the default dashboard
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, entry: ConfigEntry, subentry: ConfigSubentry) -> None:
         super().__init__(subentry)
@@ -51,6 +57,7 @@ class WatchStatusSensor(WatchEntity, SensorEntity):
         )
 
     async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass, status_signal(self.subentry.subentry_id), self._changed

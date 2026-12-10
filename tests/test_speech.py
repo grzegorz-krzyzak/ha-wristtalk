@@ -214,3 +214,82 @@ async def test_closing_stops_a_running_ffmpeg(hass: HomeAssistant) -> None:
     assert encoder._process is not None
     assert encoder._process.returncode is not None
     assert speech.cut
+
+
+class _FailingEncoder(ScriptedEncoder):
+    """ffmpeg gone: handing it audio fails."""
+
+    async def feed(self, data: bytes) -> None:
+        raise ConnectionResetError
+
+
+async def test_the_tts_stream_is_closed_when_ffmpeg_goes(
+    hass: HomeAssistant,
+) -> None:
+    """ffmpeg gone mid-reply: the TTS stream is closed at once (its cleanup in Home Assistant runs),
+    not left open until Python collects it."""
+    closed = asyncio.Event()
+
+    async def say(text: str):
+        try:
+            yield b"one"
+            yield b"two"
+        finally:
+            closed.set()
+
+    speech = SpeechStream(
+        _FailingEncoder(),
+        say,
+        lambda coro: hass.async_create_background_task(coro, "test voice"),
+        "t",
+    )
+    await speech._feed("x")
+    assert closed.is_set()
+
+
+async def test_a_stalled_synthesis_is_a_warning_not_an_error(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A TTS that stops giving audio is a slow or unreachable service, not a bug: one warning, no
+    trace; the voice ends cut, as before."""
+
+    async def say(text: str):
+        yield b"one"
+        await asyncio.Event().wait()
+
+    speech = SpeechStream(
+        ScriptedEncoder(),
+        say,
+        lambda coro: hass.async_create_background_task(coro, "test voice"),
+        "t",
+    )
+    with patch("custom_components.wristtalk.speech.SYNTHESIS_STALL_SECONDS", 0.05):
+        await speech._feed("x")
+    assert speech._source_failed
+    records = [r for r in caplog.records if r.name.startswith("custom_components")]
+    assert [r.levelname for r in records] == ["WARNING"]
+    assert "gave no audio" in records[0].getMessage()
+    assert records[0].exc_info is None
+
+
+async def test_a_tts_providers_own_timeout_is_its_error(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A TTS provider timing out itself (its own limit, not our stall): an error with its trace, as
+    any synthesis failure - not "gave no audio for 10 s"."""
+
+    async def say(text: str):
+        yield b"one"
+        raise TimeoutError("the provider's own")
+
+    speech = SpeechStream(
+        ScriptedEncoder(),
+        say,
+        lambda coro: hass.async_create_background_task(coro, "test voice"),
+        "t",
+    )
+    await speech._feed("x")
+    assert speech._source_failed
+    records = [r for r in caplog.records if r.name.startswith("custom_components")]
+    assert [r.levelname for r in records] == ["ERROR"]
+    assert records[0].exc_info is not None

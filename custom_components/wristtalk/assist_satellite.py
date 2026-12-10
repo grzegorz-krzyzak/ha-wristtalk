@@ -4,8 +4,9 @@ starting a conversation are not supported."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING
+import asyncio
+from collections.abc import AsyncGenerator, AsyncIterator
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import tts
 from homeassistant.components.assist_pipeline import (
@@ -33,7 +34,11 @@ from .const import (
     SPEECH_QUALITY_DEFAULT,
 )
 from .entity import WatchEntity, entity_prefix
+from .session import PipelineStillRunning
 from .speech import SpeechStream, create_encoder
+
+# Nothing polls: the entities change on signals and the watch's requests, so no queue for their updates or actions
+PARALLEL_UPDATES = 0
 
 if TYPE_CHECKING:
     from .session import CommandSession
@@ -63,6 +68,9 @@ class WristTalkSatellite(WatchEntity, AssistSatelliteEntity):
         self._entry = entry
         self._attr_unique_id = f"{entity_prefix(subentry)}-satellite"
         self._session: CommandSession | None = None
+        # The command running Home Assistant's pipeline: one that ignored the cancel outlives its
+        # session's close (CLOSE_SECONDS)
+        self._run_task: asyncio.Task[Any] | None = None
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -127,7 +135,14 @@ class WristTalkSatellite(WatchEntity, AssistSatelliteEntity):
         The pipeline's own streaming TTS stops at the agent's first words before a tool ("Checking
         ...", Home Assistant core#187933) while the reply text is complete - so the integration
         speaks the reply text itself (async_prepare_speech): the voice always matches the screen.
+
+        While the previous command's pipeline still runs, the command fails at once: Home Assistant
+        would make it wait for that pipeline without a limit, and what the old one still reports would
+        go to this session.
         """
+        if self._run_task is not None and not self._run_task.done():
+            raise PipelineStillRunning
+        self._run_task = asyncio.current_task()
         self._session = session
         try:
             await self.async_accept_pipeline_from_satellite(
@@ -155,7 +170,7 @@ class WristTalkSatellite(WatchEntity, AssistSatelliteEntity):
             self.hass, pipeline.tts_engine, pipeline.tts_language, options
         )
 
-        def say(text: str) -> AsyncIterator[bytes]:
+        def say(text: str) -> AsyncGenerator[bytes]:
             stream.async_set_message(text)
             return stream.async_stream_result()
 

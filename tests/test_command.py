@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from collections.abc import AsyncIterator
+import contextlib
 from dataclasses import dataclass, field
 import shutil
 import struct
@@ -88,6 +89,8 @@ class FakePipeline:
     tts_engine: str | None = "tts.fake"
     synthesized: list[str] = field(default_factory=list)
     nothing_on_cut: bool = False  # when cancelled, still reports "nothing recognised"
+    # Set: a pipeline that ignores the cancel until the test sets this event
+    deaf_to_cancel: asyncio.Event | None = None
     agent_error: bool = False  # the agent fails after it started
     # The TTS audio as the test hands it out (an exception: synthesis fails there); None: REPLY_AUDIO
     tts_queue: asyncio.Queue | None = None
@@ -114,6 +117,25 @@ class FakePipeline:
                     event_callback(PipelineEvent(PipelineEventType.STT_VAD_END, {}))
                     break
         except asyncio.CancelledError:
+            if (deaf := self.deaf_to_cancel) is not None:
+                while not deaf.is_set():
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await deaf.wait()
+                # Ending at last, it still answers - late, for a command that was dropped
+                event_callback(PipelineEvent(PipelineEventType.INTENT_START, {}))
+                event_callback(
+                    PipelineEvent(
+                        PipelineEventType.INTENT_END,
+                        {
+                            "intent_output": {
+                                "response": {
+                                    "speech": {"plain": {"speech": self.reply}}
+                                }
+                            }
+                        },
+                    )
+                )
+                return
             if self.nothing_on_cut:
                 # A pipeline being cancelled may still report while it unwinds
                 await asyncio.sleep(0)

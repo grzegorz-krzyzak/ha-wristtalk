@@ -9,13 +9,14 @@ from homeassistant.auth.const import GROUP_ID_USER
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 
 from .const import DOMAIN
 from .decoder import create_decoder
 from .http import async_register_views
 from .pairing import PairingWindow
 from .session import SessionManager
-from .watch_state import async_sync_issues
+from .watch_state import async_sync_issues, issue_id
 
 if TYPE_CHECKING:
     from .assist_satellite import WristTalkSatellite
@@ -112,7 +113,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: WristTalkConfigEntry) -
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: WristTalkConfigEntry) -> None:
-    """Removing the integration removes its system user too."""
+    """Removing the integration removes its system user too, and the watches' issues in Repairs -
+    "pair the watch again" would point at a watch that is gone."""
+    for subentry_id in entry.subentries:
+        ir.async_delete_issue(hass, DOMAIN, issue_id(subentry_id))
     if (user_id := entry.data.get(CONF_USER_ID)) and (
         user := await hass.auth.async_get_user(user_id)
     ):

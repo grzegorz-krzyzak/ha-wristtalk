@@ -43,6 +43,18 @@ MAX_COMMAND_SECONDS = 20.0
 # run. Measured: "final" came 1.7-2.7 s before the cap (the watch counts from the start of listening, the
 # integration from the first chunk); 2 s more for a path slower than measured
 FINAL_WAIT_SECONDS = 2.0
+# Closing a command waits this long at most for its pipeline to unwind after the cancel: a pipeline that hangs
+# must not hold the watch's lock - and its next command - for good (rule 4). The close runs inside the
+# watch's next request (its first chunk, BACK): the wait for the pipeline takes at most this long; with a
+# pipeline that hangs, that request then answers after the next command's ffmpeg start (about 0.45 s), when
+# the satellite refuses it (PipelineStillRunning) - within the protocol's 4 s
+CLOSE_SECONDS = 3.0
+
+
+class PipelineStillRunning(Exception):
+    """The satellite's previous pipeline has not ended (it ignored the cancel past CLOSE_SECONDS)."""
+
+
 # What a cancel found (protocol 7): stopped before the agent, or the agent has the command
 CANCELLED = "cancelled"
 TOO_LATE = "too_late"
@@ -135,6 +147,8 @@ class CommandSession:
     # The close reported (its event, the watch's history) - once: a close may start while another
     # one runs (a command the watch left closing in the background, then the next command or BACK)
     _reported: bool = False
+    # close() gave up waiting for the pipeline: what it still reports is ignored
+    _dropped: bool = False
 
     def note_timing(self, entry: dict[str, Any] | None) -> None:
         if entry is not None and len(self.timing) < TIMING_ENTRIES:
@@ -209,6 +223,13 @@ class CommandSession:
     async def _run(self, stream: AsyncIterator[bytes]) -> None:
         try:
             await self.satellite.async_run_command(self, stream)
+        except PipelineStillRunning:
+            _LOGGER.warning(
+                "WristTalk command %s refused: the watch's previous pipeline is still running in Home "
+                "Assistant (it ignored the cancel) - commands work again once it ends",
+                self.session_id,
+            )
+            self._fail("pipeline_failed")
         except Exception:
             _LOGGER.exception("WristTalk command %s failed", self.session_id)
             self._fail("pipeline_failed")
@@ -299,6 +320,16 @@ class CommandSession:
     # --- pipeline events ----------------------------------------------------------------------
 
     def on_event(self, event: PipelineEvent) -> None:
+        if event.type is PipelineEventType.INTENT_START and self.finished:
+            # A pipeline that ignored the cancel or the close went on to the agent: the command may
+            # have run though the watch was told otherwise ("cancelled", a failure) - worth knowing
+            _LOGGER.warning(
+                "WristTalk %s: the command reached the agent after it was given up - the agent may "
+                "have run it",
+                self.session_id,
+            )
+        if self._dropped:
+            return  # what a pipeline dropped by close() still reports: no voice made for nobody
         data = event.data or {}
         if event.type is PipelineEventType.STT_VAD_START:
             self.speech = True
@@ -314,7 +345,8 @@ class CommandSession:
             self._ended_event.set()
         elif event.type is PipelineEventType.INTENT_START:
             self.reached_agent = True
-            if not self.text_only and self._prepare_task is None:
+            # No voice for a command already given up (close() marks it first): nobody would collect it
+            if not self.text_only and self._prepare_task is None and not self.finished:
                 # ffmpeg starts while the agent thinks: its start (about 0.45 s on a Home Assistant
                 # Green) is not added to the voice's wait
                 self._prepare_task = self._spawn(self._prepare_voice())
@@ -324,7 +356,7 @@ class CommandSession:
             self._reply_event.set()
             if self.text_only:
                 self._voice_ready.set()
-            else:
+            elif not self.finished:
                 # Synthesis starts the moment the text is known; the audio requests only collect it
                 self._spawn(self._speak(self.reply))
         elif event.type is PipelineEventType.ERROR:
@@ -487,8 +519,20 @@ class CommandSession:
         await self.close_input()
         await self.decoder.stop()
         # Wait for the pipeline to unwind: what it still reports goes to the satellite's current
-        # session, and the next command must not get it
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        # session, and the next command must not get it - within CLOSE_SECONDS
+        if self._tasks:
+            done, pending = await asyncio.wait(self._tasks, timeout=CLOSE_SECONDS)
+            for task in done:
+                if not task.cancelled():
+                    task.exception()  # retrieved: an error of an ended task is not logged again
+            if pending:
+                self._dropped = True
+                _LOGGER.warning(
+                    "WristTalk %s: the command's tasks did not end within %s s of the cancel - the "
+                    "command is dropped anyway",
+                    self.session_id,
+                    CLOSE_SECONDS,
+                )
         if self._prepared is not None:
             await self._prepared.close()
         if self._reported:

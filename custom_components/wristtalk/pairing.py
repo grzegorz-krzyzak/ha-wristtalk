@@ -118,7 +118,10 @@ class PairingWindow:
 
     def open(self, flow_id: str, unique_id: str | None = None) -> None:
         """Open the window for this flow, closing any earlier one; with a unique ID only that watch
-        can be paired ("Pair again")."""
+        can be paired ("Pair again"). A flow still waiting on the earlier window is woken: it ends at
+        once, told another pairing took the window (`taken_over`)."""
+        self._requested.set()
+        self._acknowledged.set()
         self._flow_id = flow_id
         self._target = unique_id
         self._opened_at = dt_util.utcnow()
@@ -139,6 +142,10 @@ class PairingWindow:
             self._requested.set()  # wake a waiting flow step
             self._acknowledged.set()
 
+    def taken_over(self, flow_id: str) -> bool:
+        """Another flow's window is open now: this flow's pairing was replaced."""
+        return self._flow_id is not None and self._flow_id != flow_id
+
     async def async_wait_for_watch(self) -> bool:
         """For the flow's progress step: True once a watch has asked, False at the window's end."""
         remaining = (
@@ -146,12 +153,13 @@ class PairingWindow:
             if self._opened_at
             else PAIRING_WINDOW
         )
+        requested = self._requested  # this window's: a new window replaces it
         try:
             async with asyncio.timeout(max(remaining.total_seconds(), 0)):
-                await self._requested.wait()
+                await requested.wait()
         except TimeoutError:
             return False
-        return self.is_open and bool(self._requests)
+        return requested is self._requested and self.is_open and bool(self._requests)
 
     def request(self, data: dict[str, Any]) -> WatchRequest:
         """A watch asks to pair (POST pair)."""
@@ -221,12 +229,17 @@ class PairingWindow:
         if self._opened_at is None or self._confirmed is None:
             return False
         remaining = PAIRING_WINDOW - (dt_util.utcnow() - self._opened_at)
+        acknowledged = self._acknowledged  # this window's: a new window replaces it
         try:
             async with asyncio.timeout(max(remaining.total_seconds(), 0)):
-                await self._acknowledged.wait()
+                await acknowledged.wait()
         except TimeoutError:
             return False
-        return self.is_open and self._confirmed is not None
+        return (
+            acknowledged is self._acknowledged
+            and self.is_open
+            and self._confirmed is not None
+        )
 
     def acknowledge(self, key: str) -> bool:
         """A request signed with the key waiting for its watch: the watch has it (True)."""

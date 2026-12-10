@@ -19,6 +19,9 @@ from . import WristTalkConfigEntry
 from .const import CONF_PIPELINE, SPEECH_QUALITY_BITRATES, SPEECH_QUALITY_DEFAULT
 from .entity import WatchEntity, entity_prefix
 
+# Nothing polls: the entities change on signals and the watch's requests, so no queue for their updates or actions
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
