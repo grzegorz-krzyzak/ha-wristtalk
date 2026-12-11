@@ -107,7 +107,7 @@ Tests run against the Home Assistant version they are pinned to:
 
 ```sh
 uv venv -p 3.14 .venv
-uv pip install -p .venv/bin/python pytest-homeassistant==2026.12.1  # its version = the Home Assistant it pins
+uv pip install -p .venv/bin/python pytest-homeassistant==2026.12.2  # its version = the Home Assistant it pins
 uv pip install -p .venv/bin/python hassil home-assistant-intents gazetteer-matcher mutagen ha-ffmpeg \
     aiohasupervisor pytest-cov
 .venv/bin/python -m pytest -q --cov=custom_components.wristtalk
