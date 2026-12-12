@@ -72,11 +72,15 @@ jobs:
         run: python -c "import pymicro_vad, pyspeex_noise; print('audio libraries ok')"
       - name: mypy
         # Home Assistant (2026.10-2026.12) types `data_schema` as probatio's Schema while every
-        # integration (core too) passes a voluptuous one - that mismatch only is left out
+        # integration (core too) passes a voluptuous one - that mismatch only is left out. A mypy
+        # that fails without reporting errors (a crash, a wrong path) fails the step too
         run: |
           pip install mypy==2.4.1
-          out=$(mypy custom_components/wristtalk 2>&1 | grep "error:" | grep -v 'expected "probatio\.schema\.Schema | None"' || true)
-          if [ -n "$out" ]; then echo "$out"; exit 1; fi
+          code=0
+          out=$(mypy custom_components/wristtalk 2>&1) || code=$?
+          left=$(echo "$out" | grep "error:" | grep -v 'expected "probatio\.schema\.Schema | None"' || true)
+          if [ -n "$left" ]; then echo "$left"; exit 1; fi
+          if [ "$code" -ne 0 ] && ! echo "$out" | grep -q "error:"; then echo "$out"; exit 1; fi
           echo "mypy ok"
       - name: pytest
         run: python -m pytest -q --cov=custom_components.wristtalk --cov-report=term-missing
