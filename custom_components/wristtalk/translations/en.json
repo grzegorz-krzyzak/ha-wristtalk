@@ -30,6 +30,7 @@
           "url": "Address for the watches"
         },
         "data_description": {
+          "pipeline": "The Assist pipeline a new watch uses; each watch can pick its own in its device card.",
           "url": "Saved address: [{url}]({url})\n\nCopy it into the WristTalk settings in the Connect IQ app on your phone. A changed address must reach the watches too: paste it there, or pair the watch again."
         }
       }
@@ -64,7 +65,7 @@
         }
       },
       "progress": {
-        "wait_watch": "Open WristTalk on the watch.\n\nIn the WristTalk settings in the Connect IQ app on your phone, enter the house address:\n\n[**{url}**]({url})\n\nPairing is open for 3 minutes.",
+        "wait_watch": "Open WristTalk on the watch.\n\nIn the WristTalk settings in the Connect IQ app on your phone, enter the Home Assistant address:\n\n[**{url}**]({url})\n\nPairing is open for 3 minutes.",
         "wait_watch_again": "**{watch}**\n\nOpen WristTalk on the watch. When it shows a pairing code, type it in the next step.\n\nNo code on the watch? In its menu (hold UP) choose **Pair again**.\n\nPairing is open for 3 minutes.",
         "wait_key": "**{watch}**\n\n**Code accepted.** Waiting for the watch to collect its key.\n\nIf WristTalk is not open on the watch, open it."
       },

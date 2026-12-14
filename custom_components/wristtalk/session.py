@@ -278,25 +278,28 @@ class CommandSession:
             self._cap_handle.cancel()
         await self.decoder.close_input()
 
-    async def chunk_reply(self, *, early_signal: bool = False) -> dict[str, Any]:
+    async def chunk_reply(
+        self, *, early_signal: bool = False, since: float | None = None
+    ) -> dict[str, Any]:
         """The answer to a chunk: listening, or - once the command has ended - the command.
 
         `early_signal` (protocol 5): while one request already waits for the text, another one
         answers "recognizing" at once - the watch stops listening a moment sooner, ended by the
         VAD; the one waiting still brings the text. Older apps do not know the state: all wait.
+        `since` (the loop's time): when the request arrived - its waits count from then, so time
+        spent before (the watch's lock while a command closes) is not added on top.
         """
         loop = asyncio.get_running_loop()
+        start = loop.time() if since is None else since
         # After "final" a missing chunk is on its way: wait for it within the one 4 s wait, not
         # just the grace - an answer at once would have the watch repeat "final" for nothing
         grace = HEARD_WAIT_SECONDS if self._final_end is not None else END_GRACE_SECONDS
         deadline = (
-            loop.time()
-            + grace
-            + (0 if self._final_end is not None else HEARD_WAIT_SECONDS)
+            start + grace + (0 if self._final_end is not None else HEARD_WAIT_SECONDS)
         )
         if not self._heard_event.is_set() and not self._input_closed:
             with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(grace):
+                async with asyncio.timeout(max(0.0, start + grace - loop.time())):
                     await self._ended_event.wait()
         if not self._heard_event.is_set() and not self._input_closed:
             return {"state": "listening", "speech": self.speech}
@@ -424,11 +427,12 @@ class CommandSession:
             async with asyncio.timeout(LONG_POLL_SECONDS):
                 await self._reply_event.wait()
         if self.reply is not None:
-            # No voice of an empty reply (nothing to speak - `_speak` makes none): a watch told
-            # "audio" would wait for it and say it did not arrive
+            # No voice of an empty reply (nothing to speak - `_speak` makes none), nor of a reply that
+            # came while the command closed (`close()` failed it first: no synthesis starts) - a watch
+            # told "audio" would wait for it and say it did not arrive
             return {
                 "reply": self.reply,
-                "audio": not self.text_only and bool(self.reply),
+                "audio": not self.text_only and bool(self.reply) and self.error is None,
             }
         if self.error is not None:
             raise SessionError(self.error, self.error_status)
@@ -525,7 +529,8 @@ class CommandSession:
             for task in done:
                 if not task.cancelled():
                     task.exception()  # retrieved: an error of an ended task is not logged again
-            if pending:
+            # Two closes waiting at once (the "gone" close and the next command's) log it once
+            if pending and not self._dropped:
                 self._dropped = True
                 _LOGGER.warning(
                     "WristTalk %s: the command's tasks did not end within %s s of the cancel - the "
@@ -720,6 +725,22 @@ class SessionManager:
         count = self._stt_failures.get(watch_id, 0) + 1 if failed else 0
         self._stt_failures[watch_id] = count
         return count
+
+    def keep_watches(self, watch_ids: set[str]) -> None:
+        """Drops what is kept for watches no longer set up (a removed watch): the manager outlives
+        the reloads, so without this a removed watch's history, counts and lock stay until restart.
+        A running session is not touched (the unload before the reload has closed it; one started
+        in between ends by its cap and is forgotten then)."""
+        for kept in (
+            self._starts,
+            self._stt_failures,
+            self._ended,
+            self._outcomes,
+            self._history,
+            self._locks,
+        ):
+            for watch_id in [known for known in kept if known not in watch_ids]:
+                del kept[watch_id]
 
     async def async_close_all(self) -> None:
         for session in list(self._sessions.values()):

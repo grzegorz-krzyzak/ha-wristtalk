@@ -12,7 +12,7 @@ import struct
 import subprocess
 import time
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components.assist_pipeline import (
     PipelineEvent,
@@ -28,7 +28,11 @@ from pytest_homeassistant.common import async_capture_events
 from custom_components.wristtalk import CONF_USER_ID
 from custom_components.wristtalk.const import CONF_PIPELINE, DOMAIN
 from custom_components.wristtalk.decoder import FfmpegDecoder
-from custom_components.wristtalk.session import MAX_CHUNK_BYTES
+from custom_components.wristtalk.session import (
+    MAX_CHUNK_BYTES,
+    MAX_RECORDING_BYTES,
+    CommandSession,
+)
 from custom_components.wristtalk.speech import FfmpegEncoder, SpeechStream
 
 from .test_pairing import (
@@ -582,6 +586,10 @@ async def test_rate_limit(hass: HomeAssistant, watch, pipeline) -> None:
 async def test_limits(hass: HomeAssistant, watch, pipeline) -> None:
     status, body = await _chunk(watch, "a1", 0, b"x" * (16 * 1024 + 1))
     assert (status, body["error"]) == (413, "chunk_too_large")
+    # A first chunk past any recording starts no command
+    status, body = await _chunk(watch, "a0", MAX_RECORDING_BYTES, b"x")
+    assert (status, body["error"]) == (413, "recording_too_large")
+    assert pipeline.runs == []
     with patch("custom_components.wristtalk.speech.MAX_AUDIO_BYTES", 200):
         await _chunk(watch, "a1", 0, END)
         audio = await watch["client"].get(
@@ -833,6 +841,26 @@ async def test_removed_before_the_audio(
         "/api/wristtalk/v1/audio/a1", headers=watch["headers"]
     )
     assert audio.status == 401
+
+
+async def test_a_removed_watch_leaves_nothing_behind(
+    hass: HomeAssistant, entry, watch, pipeline
+) -> None:
+    (watch_id,) = entry.subentries
+    await _chunk(watch, "a1", 0, END)
+    sessions = hass.data[DOMAIN].sessions
+    assert sessions.last_commands(watch_id)
+    await _remove_watch(hass, entry)
+    kept = (
+        sessions._sessions,  # closed by the unload
+        sessions._starts,
+        sessions._stt_failures,
+        sessions._ended,
+        sessions._outcomes,
+        sessions._history,
+        sessions._locks,
+    )
+    assert all(watch_id not in each for each in kept)
 
 
 async def test_removed_then_the_next_command(
@@ -1645,3 +1673,92 @@ async def test_ffmpeg_not_starting_leaves_no_session(
     # ffmpeg back: the next command works
     status, body = await _chunk(watch, "d2", 0, END)
     assert (status, body["state"]) == (200, "heard")
+
+
+async def test_a_reply_that_came_while_the_command_closed_has_no_voice() -> None:
+    # The agent's answer arrives inside close()'s wait: the text is there, but no voice will be made
+    session = CommandSession(MagicMock(), MagicMock(), "a1", MagicMock(), False)
+    session.reply = "Jest 21:37."
+    session._reply_event.set()
+    assert (await session.reply_result())["audio"] is True
+    session.error = "closed"
+    assert await session.reply_result() == {"reply": "Jest 21:37.", "audio": False}
+
+
+async def test_a_chunks_wait_counts_from_its_arrival() -> None:
+    # A chunk after "final" that waited 3.9 s before its turn (the watch's lock while the last
+    # command closed) has 0.1 s of its 4 s left - not another 4 s
+    session = CommandSession(MagicMock(), MagicMock(), "a1", MagicMock(), False)
+    session._final_end = 0
+    loop = asyncio.get_running_loop()
+    began = loop.time()
+    answer = await session.chunk_reply(since=began - 3.9)
+    assert answer == {"state": "listening", "speech": False}
+    assert loop.time() - began < 1.0
+
+
+async def test_tasks_that_do_not_end_are_logged_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Two closes at once (the "gone" close and the next command's) both wait out the limit
+    decoder = MagicMock()
+    decoder.close_input = AsyncMock()
+    decoder.stop = AsyncMock()
+    session = CommandSession(MagicMock(), MagicMock(), "a1", decoder, False)
+    release = asyncio.Event()
+
+    async def stubborn() -> None:
+        while not release.is_set():
+            with contextlib.suppress(asyncio.CancelledError):
+                await release.wait()
+
+    session._tasks.append(asyncio.create_task(stubborn()))
+    with patch("custom_components.wristtalk.session.CLOSE_SECONDS", 0.05):
+        await asyncio.gather(session.close(), session.close())
+    release.set()
+    await asyncio.sleep(0)
+    assert caplog.text.count("did not end") == 1
+
+
+async def test_a_reload_keeps_the_watches_that_stay(
+    hass: HomeAssistant, entry, watch, pipeline
+) -> None:
+    # An options change or a new watch reloads the entry: the watches still set up keep their data
+    (watch_id,) = entry.subentries
+    await _chunk(watch, "a1", 0, END)
+    await _chunk(watch, "a2", 0, END)  # a1 ends: remembered as ended
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(hass.data[DOMAIN].sessions.last_commands(watch_id)) == 2
+    # A late chunk of the ended command still starts nothing
+    status, body = await _chunk(watch, "a1", 1024, b"x")
+    assert (status, body["error"]) == (410, "session_ended")
+
+
+async def test_a_chunks_wait_counts_from_its_arrival_over_http(
+    hass: HomeAssistant, watch, pipeline
+) -> None:
+    # The arrival is taken before the watch's lock: time spent waiting for it (the last command
+    # closing) is not added to the chunk's own waits
+    sessions = hass.data[DOMAIN].sessions
+    start = sessions.get_or_start
+    reply = CommandSession.chunk_reply
+    loop = asyncio.get_running_loop()
+    seen: dict[str, float | None] = {}
+
+    async def slow_start(*args, **kwargs):
+        seen["lock"] = loop.time()
+        await asyncio.sleep(0.3)  # the lock held by a closing command
+        return await start(*args, **kwargs)
+
+    async def chunk_reply(self, **kwargs):
+        seen["since"] = kwargs.get("since")
+        return await reply(self, **kwargs)
+
+    with (
+        patch.object(sessions, "get_or_start", slow_start),
+        patch.object(CommandSession, "chunk_reply", chunk_reply),
+    ):
+        await _chunk(watch, "a1", 0, END)
+    assert seen["since"] is not None
+    assert seen["since"] <= seen["lock"]

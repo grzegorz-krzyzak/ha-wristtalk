@@ -30,6 +30,7 @@
           "url": "Adres dla zegarków"
         },
         "data_description": {
+          "pipeline": "Potok Assista, którego używa nowy zegarek; każdy zegarek może wybrać własny w swojej karcie urządzenia.",
           "url": "Zapisany adres: [{url}]({url})\n\nSkopiuj go do ustawień WristTalk w aplikacji Connect IQ na telefonie. Zmieniony adres musi też trafić do zegarków: wklej go tam albo sparuj zegarek ponownie."
         }
       }
@@ -64,7 +65,7 @@
         }
       },
       "progress": {
-        "wait_watch": "Otwórz WristTalk na zegarku.\n\nW ustawieniach WristTalk w aplikacji Connect IQ na telefonie wpisz adres domu:\n\n[**{url}**]({url})\n\nParowanie jest otwarte przez 3 minuty.",
+        "wait_watch": "Otwórz WristTalk na zegarku.\n\nW ustawieniach WristTalk w aplikacji Connect IQ na telefonie wpisz adres Home Assistant:\n\n[**{url}**]({url})\n\nParowanie jest otwarte przez 3 minuty.",
         "wait_watch_again": "**{watch}**\n\nOtwórz WristTalk na zegarku. Gdy pokaże kod parowania, wpisz go w następnym kroku.\n\nZegarek nie pokazuje kodu? W jego menu (przytrzymaj UP) wybierz **Sparuj ponownie**.\n\nParowanie jest otwarte przez 3 minuty.",
         "wait_key": "**{watch}**\n\n**Kod przyjęty.** Czekam, aż zegarek odbierze klucz.\n\nJeśli WristTalk nie jest otwarty na zegarku, otwórz go."
       },

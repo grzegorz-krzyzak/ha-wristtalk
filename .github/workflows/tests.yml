@@ -47,7 +47,7 @@ jobs:
       fail-fast: false
       matrix:
         # The minimum (hacs.json, README) and the current version, both tested; an update moves only the
-        # second, the minimum moves only for a concrete reason given in the release notes (I-32)
+        # second, the minimum moves only for a concrete reason (I-32)
         home-assistant: ["2026.12.0", "2026.12.2"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

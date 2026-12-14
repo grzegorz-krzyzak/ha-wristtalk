@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from http import HTTPStatus
 import json
 import re
@@ -13,6 +14,7 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.http import KEY_HASS
 
 from .const import (
     API_BASE,
@@ -34,7 +36,7 @@ from .const import (
 )
 from .entity import entity_prefix
 from .pairing import PairingError, key_matches
-from .session import MAX_CHUNK_BYTES, SessionError
+from .session import MAX_CHUNK_BYTES, MAX_RECORDING_BYTES, SessionError
 from .watch_state import async_app_version, async_needs_pairing
 
 MAX_REQUEST_BYTES = MAX_CHUNK_BYTES
@@ -199,7 +201,7 @@ class PairView(HomeAssistantView):
     requires_auth = False
 
     async def post(self, request: web.Request) -> web.Response:
-        hass: HomeAssistant = request.app["hass"]
+        hass: HomeAssistant = request.app[KEY_HASS]
         if (error := _protocol_error(request)) is not None:
             return error
         # The window first: outside it nothing of the request is read
@@ -222,7 +224,7 @@ class PairPollView(HomeAssistantView):
     requires_auth = False
 
     async def post(self, request: web.Request, pair_id: str) -> web.Response:
-        hass: HomeAssistant = request.app["hass"]
+        hass: HomeAssistant = request.app[KEY_HASS]
         if (error := _protocol_error(request)) is not None:
             return error
         if (data := _data(hass)) is None:
@@ -241,7 +243,7 @@ class PingView(HomeAssistantView):
     requires_auth = False
 
     async def post(self, request: web.Request) -> web.Response:
-        hass: HomeAssistant = request.app["hass"]
+        hass: HomeAssistant = request.app[KEY_HASS]
         if (error := _protocol_error(request)) is not None:
             return error
         if _known_watch(hass, request) is None:
@@ -262,7 +264,7 @@ class RepairView(HomeAssistantView):
     requires_auth = False
 
     async def post(self, request: web.Request) -> web.Response:
-        hass: HomeAssistant = request.app["hass"]
+        hass: HomeAssistant = request.app[KEY_HASS]
         if (error := _protocol_error(request)) is not None:
             return error
         entry = _entry(hass)
@@ -315,7 +317,9 @@ class CommandView(HomeAssistantView):
         self, request: web.Request, session_id: str, offset: str
     ) -> web.Response:
         arrived = _now_ms()
-        hass: HomeAssistant = request.app["hass"]
+        # The chunk's waits count from its arrival
+        since = asyncio.get_running_loop().time()
+        hass: HomeAssistant = request.app[KEY_HASS]
         data, watch, error = _watch_context(hass, request, session_id)
         if error is not None:
             return error
@@ -335,6 +339,13 @@ class CommandView(HomeAssistantView):
                 request,
                 _error("chunk_too_large", HTTPStatus.REQUEST_ENTITY_TOO_LARGE),
             )
+        if position + len(body) > MAX_RECORDING_BYTES:
+            # Past any recording: refused before a command starts (no ffmpeg, no pipeline, no rate slot)
+            return _answer(
+                hass,
+                request,
+                _error("recording_too_large", HTTPStatus.REQUEST_ENTITY_TOO_LARGE),
+            )
         try:
             session = await data.sessions.get_or_start(
                 watch.subentry_id,
@@ -349,7 +360,9 @@ class CommandView(HomeAssistantView):
             session.note_timing(entry)
             await session.feed(position, body, final=final)
             early = int(request.headers[HEADER_PROTOCOL]) >= RECOGNIZING_PROTOCOL
-            response = _reply(await session.chunk_reply(early_signal=early))
+            response = _reply(
+                await session.chunk_reply(early_signal=early, since=since)
+            )
             _done(entry)
         except SessionError as err:
             response = _error(err.code, err.status)
@@ -366,7 +379,7 @@ class CancelView(HomeAssistantView):
 
     async def post(self, request: web.Request, session_id: str) -> web.Response:
         arrived = _now_ms()
-        hass: HomeAssistant = request.app["hass"]
+        hass: HomeAssistant = request.app[KEY_HASS]
         data, watch, error = _watch_context(hass, request, session_id)
         if error is not None:
             return error
@@ -386,7 +399,7 @@ class ReplyView(HomeAssistantView):
 
     async def post(self, request: web.Request, session_id: str) -> web.Response:
         arrived = _now_ms()
-        hass: HomeAssistant = request.app["hass"]
+        hass: HomeAssistant = request.app[KEY_HASS]
         data, watch, error = _watch_context(hass, request, session_id)
         if error is not None:
             return error
@@ -410,7 +423,7 @@ class AudioView(HomeAssistantView):
 
     async def get(self, request: web.Request, session_id: str) -> web.Response:
         arrived = _now_ms()
-        hass: HomeAssistant = request.app["hass"]
+        hass: HomeAssistant = request.app[KEY_HASS]
         data, watch, error = _watch_context(hass, request, session_id)
         if error is not None:
             return error
@@ -440,7 +453,7 @@ class AudioPieceView(HomeAssistantView):
         self, request: web.Request, session_id: str, offset: str
     ) -> web.Response:
         arrived = _now_ms()
-        hass: HomeAssistant = request.app["hass"]
+        hass: HomeAssistant = request.app[KEY_HASS]
         data, watch, error = _watch_context(hass, request, session_id)
         if error is not None:
             return error

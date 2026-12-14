@@ -57,7 +57,7 @@ Devices & services -> **Add integration** -> WristTalk.
 
 1. Add the integration: pick the default pipeline for new watches and the address for the watches.
 2. In the integration card, **Add watch**. Pairing stays open for 3 minutes.
-3. On the phone, in the Connect IQ app, set the house address in the WristTalk app's settings, then open
+3. On the phone, in the Connect IQ app, set the Home Assistant address in the WristTalk app's settings, then open
    WristTalk on the watch.
 4. Type the code the watch shows into **Add watch**. Only the watch whose code you type is added.
 
@@ -125,7 +125,7 @@ real ones (`.github/workflows/tests.yml`).
 
 ## Contact & support
 
-- **Something not working?** [Report it here](https://github.com/grzegorz-krzyzak/ha-wristtalk/issues) - one place for the integration and the watch app. Right after the problem, attach the watch's diagnostics (above). Do not paste your house address.
+- **Something not working?** [Report it here](https://github.com/grzegorz-krzyzak/ha-wristtalk/issues) - one place for the integration and the watch app. Right after the problem, attach the watch's diagnostics (above). Do not paste your Home Assistant address.
 - **No GitHub account, a question or an idea?** Write to [wristtalk.app@gmail.com](mailto:wristtalk.app@gmail.com).
 - **WristTalk is free.** If it is useful to you, you can support it on [GitHub Sponsors](https://github.com/sponsors/grzegorz-krzyzak).
 

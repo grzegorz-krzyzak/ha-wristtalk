@@ -79,6 +79,7 @@ async def _system_user_id(hass: HomeAssistant, entry: WristTalkConfigEntry) -> s
 async def async_setup_entry(hass: HomeAssistant, entry: WristTalkConfigEntry) -> bool:
     """Set up WristTalk."""
     domain = _domain_data(hass)
+    domain.sessions.keep_watches(set(entry.subentries))
     entry.runtime_data = WristTalkData(
         pairing=domain.pairing,
         sessions=domain.sessions,
