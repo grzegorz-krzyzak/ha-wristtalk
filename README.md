@@ -6,6 +6,10 @@ Open the WristTalk app on the watch, say a command, see it and the reply, hear t
 watch speaker. This integration is the Home Assistant side:
 it pairs the watches and runs their voice through an Assist pipeline you choose.
 
+**Demo video** (1:13):
+
+[![WristTalk - voice assistant for Home Assistant on your Garmin watch (fēnix 8 demo)](https://i.ytimg.com/vi/AdsfpHO5YB4/maxresdefault.jpg)](https://youtu.be/AdsfpHO5YB4)
+
 **Status: tested in the Connect IQ simulator and on a fēnix 8 Solar 51 mm against a real Home Assistant.**
 The version and what changed: [releases](https://github.com/grzegorz-krzyzak/ha-wristtalk/releases).
 The watch app: [WristTalk in the Connect IQ store](https://apps.garmin.com/apps/515ad521-de52-4de0-b7f5-00ec036d4914), source in
