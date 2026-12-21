@@ -26,7 +26,7 @@ the Open Home Foundation, Home Assistant or Garmin.
 ## Requirements
 
 - Home Assistant 2026.12 or newer with an Assist pipeline.
-- An **HTTPS** address with a trusted certificate (for example Home Assistant Cloud). The watch
+- An **HTTPS** address with a trusted certificate (for example Home Assistant Link). The watch
   reaches Home Assistant through the phone, and iOS refuses plain `http://` - also at home.
 - A Garmin watch with Connect IQ API 6.0.3 (microphone and speaker for apps), e.g. fēnix 8.
 

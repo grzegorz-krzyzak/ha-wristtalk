@@ -10,7 +10,7 @@
         },
         "data_description": {
           "pipeline": "Potok Assista, którego używa nowy zegarek; każdy zegarek może wybrać własny w swojej karcie urządzenia.",
-          "url": "Zegarek łączy się z Home Assistant przez telefon, a ten wymaga HTTPS z zaufanym certyfikatem (np. Home Assistant Cloud). Zwykłe http:// nie działa, także w domu."
+          "url": "Zegarek łączy się z Home Assistant przez telefon, a ten wymaga HTTPS z zaufanym certyfikatem (np. Home Assistant Link). Zwykłe http:// nie działa, także w domu."
         }
       }
     },

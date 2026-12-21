@@ -10,7 +10,7 @@
         },
         "data_description": {
           "pipeline": "The Assist pipeline a new watch uses; each watch can pick its own in its device card.",
-          "url": "The watch reaches Home Assistant through the phone, which needs HTTPS with a trusted certificate (e.g. Home Assistant Cloud). Plain http:// does not work, also at home."
+          "url": "The watch reaches Home Assistant through the phone, which needs HTTPS with a trusted certificate (e.g. Home Assistant Link). Plain http:// does not work, also at home."
         }
       }
     },
