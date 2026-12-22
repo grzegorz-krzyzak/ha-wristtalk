@@ -28,7 +28,9 @@ the Open Home Foundation, Home Assistant or Garmin.
 - Home Assistant 2026.12 or newer with an Assist pipeline.
 - An **HTTPS** address with a trusted certificate (for example Home Assistant Link). The watch
   reaches Home Assistant through the phone, and iOS refuses plain `http://` - also at home.
-- A Garmin watch with Connect IQ API 6.0.3 (microphone and speaker for apps), e.g. fēnix 8.
+- A Garmin watch with Connect IQ API 6.0.3 (microphone and speaker for apps) - the store page of the
+  [WristTalk watch app](https://apps.garmin.com/apps/515ad521-de52-4de0-b7f5-00ec036d4914) lists the ones it installs on.
+  Not sure about your watch, or it is not on the list? Try [WristTalk Checker](https://apps.garmin.com/apps/6a4e1490-8c7e-463a-93f1-5cbbcb0770bc) - a free one-minute check whether your watch can run WristTalk.
 
 ## Installation
 
