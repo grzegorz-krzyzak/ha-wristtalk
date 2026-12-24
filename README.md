@@ -81,8 +81,9 @@ previous request, with when Home Assistant got and answered each one - for measu
 the phone. The integration stores neither; Home Assistant's recorder keeps events like any other, by
 its own settings (it can exclude them).
 
-**Diagnostics.** A watch's device page -> the three dots -> **Download diagnostics** (or the
-integration's three dots, for every watch at once): what the integration knows of the watch (model,
+**Diagnostics.** Settings -> Devices & services -> WristTalk -> the watch -> **Download diagnostics**
+(in its Device info), or the three dots next to WristTalk -> **Download diagnostics** for every watch
+at once: what the integration knows of the watch (model,
 app version, whether it must be paired again, its settings, which integrations its pipeline uses),
 the machine (CPU cores, memory, and the board on Home Assistant OS) and the watch's last 10 commands,
 from memory (a restart clears them) - for each: how it ended, when each step it reached ended
@@ -107,14 +108,13 @@ or how it would affect it.
 ## Performance
 
 WristTalk itself runs well on a Home Assistant Green with cloud speech-to-text and text-to-speech
-(measured). Local speech-to-text (Whisper) is the heavy part: on small machines it can take several
-seconds per command. If replies are slow, the watch's diagnostics show where the time goes; or try
-cloud speech-to-text.
+(measured). Local speech services have not been measured with WristTalk. If replies are slow, the
+watch's diagnostics show where the time goes.
 
 ## Troubleshooting
 
-1. **Download the watch's diagnostics** (above) right after the problem - they show where each of the
-   last commands spent its time (the way through the phone, speech-to-text, the agent, the reply's
+1. **Download the watch's diagnostics** right after the problem - the watch's page, **Download
+   diagnostics** in its Device info. They show where each of the last commands spent its time (the way through the phone, speech-to-text, the agent, the reply's
    voice) and how loud the recording was.
 2. **Report it** ([Contact & support](#contact--support)) with the diagnostics attached (they name the watch model and app version).
 
@@ -138,7 +138,7 @@ real ones (`.github/workflows/tests.yml`).
 
 ## Contact & support
 
-- **Something not working?** [Report it here](https://github.com/grzegorz-krzyzak/ha-wristtalk/issues) - one place for the integration and the watch app. Right after the problem, attach the watch's diagnostics (above). Do not paste your Home Assistant address.
+- **Something not working?** [Report it here](https://github.com/grzegorz-krzyzak/ha-wristtalk/issues) - one place for the integration and the watch app. Right after the problem, attach the watch's diagnostics (the watch's page -> **Download diagnostics**). Do not paste your Home Assistant address.
 - **No GitHub account, a question or an idea?** Write to [wristtalk.app@gmail.com](mailto:wristtalk.app@gmail.com).
 - **WristTalk is free.** If it is useful to you, you can support it on [GitHub Sponsors](https://github.com/sponsors/grzegorz-krzyzak).
 
