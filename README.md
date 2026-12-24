@@ -83,8 +83,12 @@ its own settings (it can exclude them).
 
 **Diagnostics.** A watch's device page -> the three dots -> **Download diagnostics** (or the
 integration's three dots, for every watch at once): what the integration knows of the watch (model,
-app version, pairing, its settings) and its last 10 commands - how each ended and its requests'
-timing, from memory (a restart clears them). No command or reply text, no watch identifier, no key.
+app version, whether it must be paired again, its settings, which integrations its pipeline uses),
+the machine (CPU cores, memory, and the board on Home Assistant OS) and the watch's last 10 commands,
+from memory (a restart clears them) - for each: how it ended, when each step it reached ended
+(recording, speech-to-text, the agent, the reply's voice), the recording's loudness as two numbers, and what else was running when it
+started. Only what helps find a problem: no command or reply text, no recording, no clock time, no
+watch identifier, no key - and nothing leaves Home Assistant unless you send the file.
 
 ## Replies on the watch
 
@@ -99,6 +103,20 @@ default) or *Best* (the largest).
 Home Assistant's `extra_system_prompt` mechanism could carry a watch-specific instruction (e.g.
 "answer shorter"), but WristTalk does not use it - we do not know how it would work with your agent
 or how it would affect it.
+
+## Performance
+
+WristTalk itself runs well on a Home Assistant Green with cloud speech-to-text and text-to-speech
+(measured). Local speech-to-text (Whisper) is the heavy part: on small machines it can take several
+seconds per command. If replies are slow, the watch's diagnostics show where the time goes; or try
+cloud speech-to-text.
+
+## Troubleshooting
+
+1. **Download the watch's diagnostics** (above) right after the problem - they show where each of the
+   last commands spent its time (the way through the phone, speech-to-text, the agent, the reply's
+   voice) and how loud the recording was.
+2. **Report it** ([Contact & support](#contact--support)) with the diagnostics attached (they name the watch model and app version).
 
 ## Development
 

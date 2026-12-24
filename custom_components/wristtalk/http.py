@@ -317,6 +317,7 @@ class CommandView(HomeAssistantView):
         self, request: web.Request, session_id: str, offset: str
     ) -> web.Response:
         arrived = _now_ms()
+        received = time.monotonic()  # the diagnostics' chunk times
         # The chunk's waits count from its arrival
         since = asyncio.get_running_loop().time()
         hass: HomeAssistant = request.app[KEY_HASS]
@@ -357,8 +358,8 @@ class CommandView(HomeAssistantView):
             final = request.headers.get(HEADER_FINAL) == "1"
             kind = "final" if final else "chunk" if body else "start"
             entry = _timing(request, kind, arrived, offset=position, size=len(body))
-            session.note_timing(entry)
-            await session.feed(position, body, final=final)
+            session.note_request(kind, entry)
+            await session.feed(position, body, final=final, arrived=received)
             early = int(request.headers[HEADER_PROTOCOL]) >= RECOGNIZING_PROTOCOL
             response = _reply(
                 await session.chunk_reply(early_signal=early, since=since)
@@ -406,7 +407,7 @@ class ReplyView(HomeAssistantView):
         try:
             session = data.sessions.get(watch.subentry_id, session_id)
             entry = _timing(request, "reply", arrived)
-            session.note_timing(entry)
+            session.note_request("reply", entry)
             response = _reply(await session.reply_result())
             _done(entry)
         except SessionError as err:
@@ -430,7 +431,7 @@ class AudioView(HomeAssistantView):
         try:
             session = data.sessions.get(watch.subentry_id, session_id)
             entry = _timing(request, "audio", arrived)
-            session.note_timing(entry)
+            session.note_request("audio", entry)
             audio = await session.audio()
             _done(entry)
         except SessionError as err:
@@ -466,7 +467,7 @@ class AudioPieceView(HomeAssistantView):
         try:
             session = data.sessions.get(watch.subentry_id, session_id)
             entry = _timing(request, "audio", arrived, offset=position)
-            session.note_timing(entry)
+            session.note_request("audio", entry)
             piece = await session.audio_piece(position)
             if entry is not None:
                 entry["size"] = len(piece)

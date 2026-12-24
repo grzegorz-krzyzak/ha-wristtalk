@@ -15,6 +15,8 @@ from typing import Protocol
 from homeassistant.components.ffmpeg import get_ffmpeg_manager
 from homeassistant.core import HomeAssistant
 
+from .measure import track
+
 PCM_CHUNK = 3200  # 0.1 s of PCM
 
 
@@ -61,6 +63,7 @@ class FfmpegDecoder:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
+        track(self._process)
 
     def _pipes(self) -> tuple[asyncio.StreamWriter, asyncio.StreamReader]:
         """ffmpeg's input and output; using them before a successful start is a bug."""

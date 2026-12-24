@@ -273,6 +273,8 @@ class FakeTtsPipeline:
     tts_engine: str | None
     tts_language: str = "pl"
     tts_voice: str | None = "MarekNeural"
+    stt_engine: str | None = "cloud"  # a provider named by its integration
+    conversation_engine: str | None = "conversation.home_assistant"
 
 
 # A short reply: 2 s of speech, the end flag on the last page

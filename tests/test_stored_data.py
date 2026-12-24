@@ -107,6 +107,16 @@ async def test_stored_entry_loads_and_the_paired_watch_keeps_its_key(
     assert response.status == 401
 
 
+async def test_the_pairing_date_is_dropped(hass: HomeAssistant, urls) -> None:
+    """1.6.1-1.7.7 kept when a watch was paired; nothing used it, so 1.7.8 drops it from the stored
+    data - the rest of the watch stays as it was."""
+    entry, _ = await _set_up(hass)
+    for subentry in entry.subentries.values():
+        assert "paired_at" not in subentry.data
+        assert subentry.data["model"] == "fēnix 8 Solar 51 mm"
+        assert "key_hash" in subentry.data
+
+
 async def test_stored_watches_keep_their_state_and_repair_issue(
     hass: HomeAssistant, urls
 ) -> None:

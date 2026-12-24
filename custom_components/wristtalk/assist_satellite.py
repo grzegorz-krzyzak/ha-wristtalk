@@ -30,6 +30,7 @@ from . import WristTalkConfigEntry
 from .const import (
     DOMAIN,
     EVENT_COMMAND_RUN,
+    HOME_ASSISTANT_AGENT,
     SPEECH_QUALITY_BITRATES,
     SPEECH_QUALITY_DEFAULT,
 )
@@ -100,6 +101,36 @@ class WristTalkSatellite(WatchEntity, AssistSatelliteEntity):
     @property
     def vad_sensitivity_entity_id(self) -> str | None:
         return self._select_entity_id("vad_sensitivity")
+
+    def pipeline_engines(self) -> dict[str, str | None]:
+        """The integrations behind the watch's pipeline (cloud or local) for the diagnostics - their
+        names only: an entity id is named by the user."""
+        try:
+            pipeline = async_get_pipeline(self.hass, self._resolve_pipeline())
+        except Exception:  # noqa: BLE001 - no pipeline: nothing to tell
+            return {}
+        registry = er.async_get(self.hass)
+
+        def integration(engine: str | None) -> str | None:
+            if not engine:
+                return None
+            if engine == HOME_ASSISTANT_AGENT:
+                return "homeassistant"
+            if (found := registry.async_get(engine)) is not None:
+                return found.platform
+            if "." in engine:
+                return None  # an entity Home Assistant does not know: no name of the user's
+            # Not an entity: a provider named by its integration ("cloud"), or an older agent named by
+            # its config entry id - never the id itself
+            if (config := self.hass.config_entries.async_get_entry(engine)) is not None:
+                return config.domain
+            return engine if engine in self.hass.config.components else None
+
+        return {
+            "stt": integration(pipeline.stt_engine),
+            "tts": integration(pipeline.tts_engine),
+            "agent": integration(pipeline.conversation_engine),
+        }
 
     def async_get_configuration(self) -> AssistSatelliteConfiguration:
         """No wake words - the watch starts a command with a button."""

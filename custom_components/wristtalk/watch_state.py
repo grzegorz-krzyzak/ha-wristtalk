@@ -6,7 +6,6 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
@@ -15,7 +14,6 @@ from .const import (
     WATCH_KEY_HASH,
     WATCH_MODEL,
     WATCH_NEEDS_PAIRING,
-    WATCH_PAIRED_AT,
 )
 from .pairing import WatchRequest, hash_key, plain_version
 
@@ -36,7 +34,6 @@ def paired_data(watch: WatchRequest) -> dict[str, str | bool]:
         WATCH_KEY_HASH: hash_key(watch.key),
         WATCH_MODEL: watch.model,
         WATCH_APP: watch.app_version,
-        WATCH_PAIRED_AT: dt_util.utcnow().isoformat(),
         WATCH_NEEDS_PAIRING: False,
     }
 

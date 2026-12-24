@@ -12,12 +12,14 @@ CONF_CODE: Final = "code"
 CONF_URL: Final = "url"
 
 SUBENTRY_WATCH: Final = "watch"
+# Home Assistant's own agent (conversation.HOME_ASSISTANT_AGENT, not an entity) - named here, not imported:
+# the conversation integration is not one of ours
+HOME_ASSISTANT_AGENT: Final = "conversation.home_assistant"
 
 # Subentry data of a paired watch
 WATCH_KEY_HASH: Final = "key_hash"
 WATCH_MODEL: Final = "model"
 WATCH_APP: Final = "app_version"
-WATCH_PAIRED_AT: Final = "paired_at"
 # The watch asked to be paired again ("Pair again" in its menu): its key is revoked until then
 WATCH_NEEDS_PAIRING: Final = "needs_pairing"
 

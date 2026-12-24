@@ -24,6 +24,9 @@ if TYPE_CHECKING:
 PLATFORMS = [Platform.ASSIST_SATELLITE, Platform.SELECT, Platform.SENSOR]
 CONF_USER_ID = "user_id"
 SYSTEM_USER_NAME = "WristTalk"
+# Kept by a watch's pairing up to 1.7.7 and dropped at setup from 1.7.8: the diagnostics keep only what
+# answers a question (design.md, section 5), and nothing else read it
+DROPPED_WATCH_KEYS = ("paired_at",)
 
 
 @dataclass
@@ -80,6 +83,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: WristTalkConfigEntry) ->
     """Set up WristTalk."""
     domain = _domain_data(hass)
     domain.sessions.keep_watches(set(entry.subentries))
+    _drop_unused_watch_data(hass, entry)
     entry.runtime_data = WristTalkData(
         pairing=domain.pairing,
         sessions=domain.sessions,
@@ -91,6 +95,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: WristTalkConfigEntry) ->
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
+
+
+def _drop_unused_watch_data(hass: HomeAssistant, entry: WristTalkConfigEntry) -> None:
+    for subentry in entry.subentries.values():
+        if any(key in subentry.data for key in DROPPED_WATCH_KEYS):
+            data = {
+                key: value
+                for key, value in subentry.data.items()
+                if key not in DROPPED_WATCH_KEYS
+            }
+            hass.config_entries.async_update_subentry(entry, subentry, data=data)
 
 
 def _shape(entry: WristTalkConfigEntry) -> tuple:

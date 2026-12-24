@@ -22,6 +22,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import EVENT_COMMAND_TIMING
 from .decoder import Decoder
+from .measure import Level, live_ffmpeg, load_1min, since
 from .speech import SpeechError, SpeechStream
 
 if TYPE_CHECKING:
@@ -144,15 +145,45 @@ class CommandSession:
     _final_wait: asyncio.TimerHandle | None = None
     # The watch's timing of the command's requests (EVENT_COMMAND_TIMING), at most TIMING_ENTRIES
     timing: list[dict[str, Any]] = field(default_factory=list)
+    # For the diagnostics (design.md, "Diagnostics - only what answers a question"), on Home
+    # Assistant's own clock (monotonic, relative to `started`): set by the manager at the start
+    since_previous: float | None = None  # s since the watch's previous command started
+    at_start: dict[str, Any] = field(default_factory=dict)
+    _marks: dict[str, float] = field(
+        default_factory=dict
+    )  # when each stage was reached
+    _level: Level = field(default_factory=Level)
+    _chunks: int = 0  # chunk requests with audio
+    _first_chunk: float | None = None
+    _last_chunk: float | None = None
+    _longest_gap: float = 0.0
+    _requests: dict[str, int] = field(
+        default_factory=dict
+    )  # the watch's requests by kind
+    _rtts: list[int] = field(
+        default_factory=list
+    )  # the watch's round trips it reported
+    _recognition: str | None = None  # how speech-to-text ended
+    _vad_seen: bool = False  # Home Assistant's VAD reported (speech start or end)
     # The close reported (its event, the watch's history) - once: a close may start while another
     # one runs (a command the watch left closing in the background, then the next command or BACK)
     _reported: bool = False
     # close() gave up waiting for the pipeline: what it still reports is ignored
     _dropped: bool = False
 
-    def note_timing(self, entry: dict[str, Any] | None) -> None:
-        if entry is not None and len(self.timing) < TIMING_ENTRIES:
+    def note_request(self, kind: str, entry: dict[str, Any] | None) -> None:
+        """A request of the watch: counted for the diagnostics; its timing (if it sent any) kept for
+        the event."""
+        self._requests[kind] = self._requests.get(kind, 0) + 1
+        if entry is None:
+            return
+        if (rtt := entry.get("rtt")) is not None and len(self._rtts) < TIMING_ENTRIES:
+            self._rtts.append(rtt)
+        if len(self.timing) < TIMING_ENTRIES:
             self.timing.append(entry)
+
+    def _mark(self, stage: str) -> None:
+        self._marks.setdefault(stage, time.monotonic())
 
     async def start(self) -> None:
         try:
@@ -213,6 +244,7 @@ class CommandSession:
 
     async def _read_pcm(self) -> None:
         async for chunk in self.decoder.pcm():
+            self._level.feed(chunk)
             await self._queue.put(chunk)
         await self._queue.put(None)
 
@@ -237,10 +269,30 @@ class CommandSession:
 
     # --- audio in ---------------------------------------------------------------------------
 
-    async def feed(self, offset: int, data: bytes, *, final: bool) -> None:
+    async def feed(
+        self, offset: int, data: bytes, *, final: bool, arrived: float | None = None
+    ) -> None:
         """A chunk at its byte offset; chunks may come out of order, duplicates are ignored."""
         if len(data) > MAX_CHUNK_BYTES:
             raise SessionError("chunk_too_large", 413)
+        if (
+            data
+            and not self._input_closed
+            and offset >= self._expected_offset
+            and offset not in self._pending
+        ):
+            # A new piece of the recording (not a resend), timed at its request's arrival - not after
+            # a wait for ffmpeg's start
+            now = time.monotonic() if arrived is None else arrived
+            # The first chunk's request starts the command: it arrived a moment before the session
+            # was made, and the command's times count from it
+            self.started = min(self.started, now)
+            if self._last_chunk is not None:
+                self._longest_gap = max(self._longest_gap, now - self._last_chunk)
+            if self._first_chunk is None or now < self._first_chunk:
+                self._first_chunk = now
+            self._last_chunk = max(now, self._last_chunk or now)
+            self._chunks += 1
         # Two chunks travel at once: a later one can arrive first and start the command, and the
         # first one then finds ffmpeg still starting
         await self._started.wait()
@@ -273,6 +325,7 @@ class CommandSession:
         if self._input_closed:
             return
         self._input_closed = True
+        self._mark("recording_end")
         self._ended_event.set()
         if self._cap_handle is not None:
             self._cap_handle.cancel()
@@ -335,18 +388,24 @@ class CommandSession:
             return  # what a pipeline dropped by close() still reports: no voice made for nobody
         data = event.data or {}
         if event.type is PipelineEventType.STT_VAD_START:
+            self._vad_seen = True
+            self._mark("speech_detected")
             self.speech = True
         elif event.type is PipelineEventType.STT_VAD_END:
+            self._vad_seen = True
             # The pipeline has the command; stop taking audio
             self._spawn(self.close_input())
         elif event.type is PipelineEventType.STT_END:
+            self._mark("stt_end")
             self.heard = str(data.get("stt_output", {}).get("text") or "")
+            self._recognition = "text" if self.heard else self._nothing_heard()
             self.nothing = not self.heard
             if self.heard and self.on_stt is not None:
                 self.on_stt(False)
             self._heard_event.set()
             self._ended_event.set()
         elif event.type is PipelineEventType.INTENT_START:
+            self._mark("agent_start")
             self.reached_agent = True
             # No voice for a command already given up (close() marks it first): nobody would collect it
             if not self.text_only and self._prepare_task is None and not self.finished:
@@ -354,6 +413,7 @@ class CommandSession:
                 # Green) is not added to the voice's wait
                 self._prepare_task = self._spawn(self._prepare_voice())
         elif event.type is PipelineEventType.INTENT_END:
+            self._mark("agent_end")
             speech = data.get("intent_output", {}).get("response", {}).get("speech", {})
             self.reply = str(speech.get("plain", {}).get("speech") or "")
             self._reply_event.set()
@@ -365,6 +425,8 @@ class CommandSession:
         elif event.type is PipelineEventType.ERROR:
             code = str(data.get("code") or "error")
             if code == STT_FAILED_ERROR:
+                self._mark("stt_end")
+                self._recognition = "failed"
                 # Measured with a short noise before speech (the VAD ends the command on it) and
                 # with silence only - "say it again" helps, until it keeps failing
                 failures = self.on_stt(True) if self.on_stt is not None else 1
@@ -375,10 +437,19 @@ class CommandSession:
                     self.nothing = True
                     self._finish()
             elif code in NOTHING_ERRORS:
+                self._mark("stt_end")
+                self._recognition = self._nothing_heard()
                 self.nothing = True
                 self._finish()
             else:
                 self._fail(code)
+
+    def _nothing_heard(self) -> str:
+        """No text: the VAD never heard speech (a quiet microphone?), or it did and STT made nothing.
+        Without Home Assistant's VAD (a provider with its own, or none) there is no telling which."""
+        if self.speech:
+            return "empty"
+        return "no_speech" if self._vad_seen else "no_text"
 
     async def _prepare_voice(self) -> SpeechStream | None:
         try:
@@ -483,8 +554,8 @@ class CommandSession:
         return data
 
     def summary(self) -> dict[str, Any]:
-        """How the command ended and its requests' timing, for the watch's diagnostics: no text of
-        the command or the reply."""
+        """The command for the watch's diagnostics: how it ended, where the time went, the
+        recording's level - numbers only, no text of the command or the reply, no clock time."""
         if self.cancelled:
             end = "cancelled"
         elif self.gone_at is not None:
@@ -499,12 +570,54 @@ class CommandSession:
             end = "done"
         else:
             end = "closed"
+        voice = self.voice
+        stages = {
+            stage: since(self.started, self._marks.get(stage))
+            for stage in (
+                "speech_detected",
+                "recording_end",
+                "stt_end",
+                "agent_start",
+                "agent_end",
+            )
+        }
+        stages["voice_first"] = since(
+            self.started, voice.first_page_at if voice is not None else None
+        )
+        stages["voice_end"] = since(
+            self.started, voice.done_at if voice is not None else None
+        )
+        rtts = sorted(self._rtts)
         return {
             "session": self.session_id,
             "outcome": end,
             "error": self.error if end == "error" else None,
             "text_only": self.text_only,
-            "requests": [dict(entry) for entry in self.timing],
+            "since_previous_s": None
+            if self.since_previous is None
+            else round(self.since_previous, 1),
+            "at_start": dict(self.at_start),
+            "recording": {
+                "chunks": self._chunks,
+                "first_ms": since(self.started, self._first_chunk),
+                "last_ms": since(self.started, self._last_chunk),
+                "longest_gap_ms": round(self._longest_gap * 1000),
+                "audio_ms": self._level.audio_ms(),
+                **self._level.dbfs(),
+            },
+            "recognition": self._recognition,
+            "stages_ms": stages,
+            "voice": None
+            if voice is None
+            else {
+                "seconds": round(voice.seconds, 1),
+                "end": "ended" if voice.ended else "cut" if voice.cut else None,
+            },
+            "watch_requests": {
+                "count": dict(self._requests),
+                "rtt_ms_median": rtts[len(rtts) // 2] if rtts else None,
+                "rtt_ms_max": rtts[-1] if rtts else None,
+            },
         }
 
     async def close(self) -> None:
@@ -572,6 +685,8 @@ class SessionManager:
         self._outcomes: dict[str, dict[str, tuple[str, float | None, str]]] = {}
         # Each watch's last commands, newest first (its diagnostics)
         self._history: dict[str, deque[dict[str, Any]]] = {}
+        # When each watch's last command started (monotonic): "since the previous" in the diagnostics
+        self._last_start: dict[str, float] = {}
         # One start at a time per watch: the watch sends two chunks at once, and two first chunks
         # of a new command would otherwise both close the previous session and each start its own
         self._locks: dict[str, asyncio.Lock] = {}
@@ -623,7 +738,7 @@ class SessionManager:
                 return known[0], known[2]
             current = self._sessions.get(watch_id)
             if current is not None and current.session_id == session_id:
-                current.note_timing(timing)
+                current.note_request("cancel", timing)
                 outcome = await current.cancel()
                 return outcome, (current.heard or "") if outcome == TOO_LATE else ""
             self._remember(watch_id, session_id, CANCELLED, None, "")
@@ -668,6 +783,16 @@ class SessionManager:
         if len(starts) >= COMMANDS_PER_MINUTE:
             raise SessionError("too_many_commands", 429)
         starts.append(now)
+        previous = self._last_start.get(watch_id)
+        self._last_start[watch_id] = now
+        # What else ran as the command started: commands of other watches (this one's last is
+        # closed by now), the integration's ffmpeg processes still alive, the machine's load
+        at_start = {
+            # Still running, not just kept open until the watch's next request
+            "other_commands": sum(not s.finished for s in self._sessions.values()),
+            "ffmpeg": live_ffmpeg(),
+            "load_1min": load_1min(),
+        }
         session = CommandSession(
             hass=self._hass,
             satellite=satellite,
@@ -676,6 +801,8 @@ class SessionManager:
             text_only=text_only,
             on_closed=lambda closed: self._forget(watch_id, closed),
             on_stt=lambda failed: self._count_stt(watch_id, failed),
+            since_previous=None if previous is None else now - previous,
+            at_start=at_start,
         )
         self._sessions[watch_id] = session
         try:
@@ -695,9 +822,16 @@ class SessionManager:
         if self._sessions.get(watch_id) is session:
             del self._sessions[watch_id]
         if remember:
+            try:
+                summary = session.summary()
+            except Exception:
+                _LOGGER.exception(
+                    "WristTalk %s: no diagnostics summary", session.session_id
+                )
+                summary = {"session": session.session_id, "outcome": "unknown"}
             self._history.setdefault(
                 watch_id, deque(maxlen=COMMANDS_IN_DIAGNOSTICS)
-            ).appendleft(session.summary())
+            ).appendleft(summary)
             outcome = session.outcome
             heard = (session.heard or "") if outcome == TOO_LATE else ""
             self._remember(
@@ -737,6 +871,7 @@ class SessionManager:
             self._ended,
             self._outcomes,
             self._history,
+            self._last_start,
             self._locks,
         ):
             for watch_id in [known for known in kept if known not in watch_ids]:

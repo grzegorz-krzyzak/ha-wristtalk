@@ -14,7 +14,10 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine
 import contextlib
 import logging
 import struct
+import time
 from typing import Any, Protocol
+
+from .measure import track
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -133,6 +136,7 @@ class FfmpegEncoder:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
+        track(self._process)
 
     def _running(
         self,
@@ -219,6 +223,9 @@ class SpeechStream:
         self.ended = False  # the whole voice is here
         self.cut = False  # it stopped midway, or never came
         self.capped = False
+        # For the diagnostics (monotonic): the first whole page ready for the watch, and the end
+        self.first_page_at: float | None = None
+        self.done_at: float | None = None
         self._tasks: list[asyncio.Task[Any]] = []
 
     @property
@@ -228,6 +235,15 @@ class SpeechStream:
     @property
     def size(self) -> int:
         return self._pages_end
+
+    @property
+    def seconds(self) -> float:
+        """The speech made so far."""
+        return (
+            self._page_granules[-1] / GRANULES_PER_SECOND
+            if self._page_granules
+            else 0.0
+        )
 
     async def start(self) -> None:
         await self._encoder.start()
@@ -313,12 +329,17 @@ class SpeechStream:
             (granule,) = struct.unpack_from("<q", data, start + 6)
             if granule < 0:  # no packet ends on this page
                 granule = self._page_granules[-1] if self._page_granules else 0
+            if self.first_page_at is None and granule > 0:
+                # The first page of sound - the headers before it carry none
+                self.first_page_at = time.monotonic()
             self._page_ends.append(end)
             self._page_granules.append(granule)
             self._eos = eos
             self._pages_end = end
 
     def _notify(self) -> None:
+        if self.done and self.done_at is None:
+            self.done_at = time.monotonic()
         self._changed.set()
         self._changed = asyncio.Event()
 
