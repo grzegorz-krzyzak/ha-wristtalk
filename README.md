@@ -37,18 +37,22 @@ the Open Home Foundation, Home Assistant or Garmin.
 [![Open your Home Assistant instance and open the WristTalk repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=grzegorz-krzyzak&repository=ha-wristtalk&category=integration)
 
 The button opens the WristTalk repository in the Marketplace (or HACS) of your Home Assistant: install
-WristTalk and restart Home Assistant. Without it: Settings -> **Marketplace** (Home Assistant 2026.12 or newer;
-or the separate [HACS](https://hacs.xyz)), search for **WristTalk**, install it and restart Home Assistant.
+WristTalk - restart Home Assistant if it asks. Without it: Settings -> **Marketplace** (Home Assistant 2026.12
+or newer; or the separate [HACS](https://hacs.xyz)), search for **WristTalk** and install it.
 
 By hand: copy `custom_components/wristtalk` into your `config/custom_components/` and restart Home
 Assistant.
 
 ## Setup
 
+**Setup video** (0:59):
+
+[![WristTalk setup in under a minute](https://i.ytimg.com/vi/lbPKpjWgoWs/maxresdefault.jpg)](https://youtu.be/lbPKpjWgoWs)
+
 [![Open your Home Assistant instance and start setting up WristTalk.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=wristtalk)
 
-The button works once WristTalk is installed and Home Assistant has restarted. Without it: Settings ->
-Devices & services -> **Add integration** -> WristTalk.
+The button works once WristTalk is installed (and Home Assistant restarted, if it asked).
+Without it: Settings -> Devices & services -> **Add integration** -> WristTalk.
 
 1. Add the integration: pick the default pipeline for new watches and the address for the watches.
 2. In the integration card, **Add watch**. Pairing stays open for 3 minutes.
