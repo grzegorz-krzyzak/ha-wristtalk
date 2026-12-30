@@ -16,7 +16,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import WristTalkConfigEntry
-from .const import CONF_PIPELINE, SPEECH_QUALITY_BITRATES, SPEECH_QUALITY_DEFAULT
+from .const import CONF_PIPELINE, SPEECH_QUALITY_DEFAULT, SPEECH_QUALITY_ENCODINGS
 from .entity import WatchEntity, entity_prefix
 
 # Nothing polls: the entities change on signals and the watch's requests, so no queue for their updates or actions
@@ -75,7 +75,7 @@ class WatchVadSensitivitySelect(WatchEntity, VadSensitivitySelect):
 
 
 class WatchSpeechQualitySelect(WatchEntity, SelectEntity, RestoreEntity):
-    """The reply's voice: fast (smaller), balanced or best (larger) - the Opus bitrate."""
+    """The reply's voice: fast (smaller), balanced or best (larger) - how it is encoded."""
 
     _attr_entity_category = EntityCategory.CONFIG
     _attr_translation_key = "speech_quality"
@@ -83,13 +83,13 @@ class WatchSpeechQualitySelect(WatchEntity, SelectEntity, RestoreEntity):
 
     def __init__(self, subentry: ConfigSubentry) -> None:
         WatchEntity.__init__(self, subentry)
-        self._attr_options = list(SPEECH_QUALITY_BITRATES)
+        self._attr_options = list(SPEECH_QUALITY_ENCODINGS)
         self._attr_unique_id = f"{entity_prefix(subentry)}-speech_quality"
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         last = await self.async_get_last_state()
-        if last is not None and last.state in SPEECH_QUALITY_BITRATES:
+        if last is not None and last.state in SPEECH_QUALITY_ENCODINGS:
             self._attr_current_option = last.state
 
     async def async_select_option(self, option: str) -> None:

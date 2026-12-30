@@ -26,7 +26,11 @@ import pytest
 from pytest_homeassistant.common import async_capture_events
 
 from custom_components.wristtalk import CONF_USER_ID
-from custom_components.wristtalk.const import CONF_PIPELINE, DOMAIN
+from custom_components.wristtalk.const import (
+    CONF_PIPELINE,
+    DOMAIN,
+    SPEECH_QUALITY_ENCODINGS,
+)
 from custom_components.wristtalk.decoder import FfmpegDecoder
 from custom_components.wristtalk.session import (
     MAX_CHUNK_BYTES,
@@ -223,9 +227,9 @@ class FakeTtsStream:
 class PassthroughEncoder:
     """Stands in for ffmpeg: what the TTS gives (Ogg pages made by the test) comes out as it is."""
 
-    def __init__(self, fake: FakePipeline, binary, extension, bitrate) -> None:
+    def __init__(self, fake: FakePipeline, binary, extension, encoding) -> None:
         self.extension = extension
-        self.bitrate = bitrate
+        self.encoding = encoding
         self.stopped = False
         self._queue: asyncio.Queue[bytes | None] = asyncio.Queue()
         fake.encoders.append(self)
@@ -305,8 +309,8 @@ def pipeline() -> FakePipeline:
         ),
         patch(
             "custom_components.wristtalk.assist_satellite.create_encoder",
-            lambda binary, extension, bitrate: PassthroughEncoder(
-                fake, binary, extension, bitrate
+            lambda binary, extension, encoding: PassthroughEncoder(
+                fake, binary, extension, encoding
             ),
         ),
     ):
@@ -410,7 +414,9 @@ async def test_command_end_to_end(hass: HomeAssistant, watch, pipeline, entry) -
     assert (engine, language) == ("tts.fake", "pl")
     # No format asked: Home Assistant gives MP3 (the cloud engine's own), ffmpeg makes the Opus
     assert options == {"voice": "MarekNeural"}
-    assert [(e.extension, e.bitrate) for e in pipeline.encoders] == [("mp3", "16k")]
+    assert [(e.extension, e.encoding) for e in pipeline.encoders] == [
+        ("mp3", SPEECH_QUALITY_ENCODINGS["balanced"])
+    ]
     # No instruction is added to the agent (like Voice PE)
     assert run["conversation_extra_system_prompt"] is None
     # Chunks after "heard" are ignored without an error
@@ -900,8 +906,8 @@ async def test_no_ffmpeg_means_no_voice(hass: HomeAssistant, watch, pipeline) ->
     """ffmpeg missing or not starting: the reply text stays, the voice is "no audio"."""
     with patch(
         "custom_components.wristtalk.assist_satellite.create_encoder",
-        lambda binary, extension, bitrate: FfmpegEncoder(
-            "/nonexistent/ffmpeg", extension, bitrate
+        lambda binary, extension, encoding: FfmpegEncoder(
+            "/nonexistent/ffmpeg", extension, encoding
         ),
     ):
         await _chunk(watch, "a1", 0, END)
@@ -935,7 +941,7 @@ async def test_audio_answers_waiting_while_the_voice_is_made(
 async def test_reply_voice_quality_per_watch(
     hass: HomeAssistant, watch, pipeline, entry
 ) -> None:
-    """The watch's select sets the Opus bitrate; "Balanced" (16 kbit/s) until changed."""
+    """The watch's select sets the encoding; "Balanced" (16 kbit/s, 24 kHz) until changed."""
     (subentry_id,) = entry.subentries
     entity_id = er.async_get(hass).async_get_entity_id(
         "select", DOMAIN, f"{subentry_id}-speech_quality"
@@ -951,7 +957,10 @@ async def test_reply_voice_quality_per_watch(
     )
     await _chunk(watch, "a2", 0, END)
     await _audio(watch, "a2")
-    assert [encoder.bitrate for encoder in pipeline.encoders] == ["16k", "24k"]
+    assert [encoder.encoding for encoder in pipeline.encoders] == [
+        SPEECH_QUALITY_ENCODINGS["balanced"],
+        SPEECH_QUALITY_ENCODINGS["best"],
+    ]
 
 
 async def test_a_late_chunk_of_an_ended_command_starts_nothing(
@@ -1423,7 +1432,8 @@ async def test_real_ffmpeg_gives_pages_before_the_input_ends(
         fed_all.set()
 
     speech = SpeechStream(
-        FfmpegEncoder("ffmpeg", "mp3", "10k"),
+        # The default: Opus's `audio` mode at 24 kHz through the real ffmpeg
+        FfmpegEncoder("ffmpeg", "mp3", SPEECH_QUALITY_ENCODINGS["balanced"]),
         say,
         lambda coro: hass.async_create_background_task(coro, "test voice"),
         "t",
@@ -1512,8 +1522,8 @@ async def test_ffmpeg_ready_after_the_command_failed_is_closed(
     pipeline.agent_error = True
     with patch(
         "custom_components.wristtalk.assist_satellite.create_encoder",
-        lambda binary, extension, bitrate: SlowEncoder(
-            pipeline, binary, extension, bitrate
+        lambda binary, extension, encoding: SlowEncoder(
+            pipeline, binary, extension, encoding
         ),
     ):
         await _chunk(watch, "a1", 0, END)

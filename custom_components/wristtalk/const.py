@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Final
 
@@ -62,12 +63,29 @@ EVENT_COMMAND_RUN: Final = "wristtalk_command_run"
 # measuring the way through the phone
 EVENT_COMMAND_TIMING: Final = "wristtalk_command_timing"
 
-# The reply's voice, per watch: Opus bitrate - smaller arrives sooner through the phone (about
-# 13 kB/s on a fēnix 8), larger sounds better
-# "balanced" is the default: on the fēnix 8's speaker "fast" sounds rougher, "balanced" clearly
-# better; with the voice in pieces it costs only the first piece - about 1.5-2 kB more, 0.15 s by
-# the phone
-SPEECH_QUALITY_BITRATES: Final = {"fast": "10k", "balanced": "16k", "best": "24k"}
+
+@dataclass(frozen=True)
+class SpeechEncoding:
+    """How the reply's voice is encoded for one "Reply voice quality": Opus at this bitrate, from this
+    sample rate, in this Opus mode, the band cut at this frequency."""
+
+    bitrate: str
+    sample_rate: int
+    application: str
+    cutoff: int
+
+
+# The reply's voice, per watch - smaller arrives sooner through the phone (about 13 kB/s on a
+# fēnix 8), larger sounds better. Chosen by ear: above 10 kbit/s Opus's `audio` mode at 24 kHz (the
+# band up to 12 kHz) sounds clearly better than `voip` at 16 kHz, which sounded metallic on a fēnix 9
+# Pro; at 10 kbit/s `voip` at 16 kHz is the best - `audio` crackles there. 16 and 24 kbit/s sounded
+# the same. "balanced" is the default: about 8 % more than the 16 kHz `voip` it replaces, about
+# 0.07 s more to the first sound
+SPEECH_QUALITY_ENCODINGS: Final = {
+    "fast": SpeechEncoding("10k", 16000, "voip", 8000),
+    "balanced": SpeechEncoding("16k", 24000, "audio", 12000),
+    "best": SpeechEncoding("24k", 24000, "audio", 12000),
+}
 SPEECH_QUALITY_DEFAULT: Final = "balanced"
 
 # Pairing

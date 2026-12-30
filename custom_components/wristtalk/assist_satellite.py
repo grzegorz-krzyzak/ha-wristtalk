@@ -31,8 +31,9 @@ from .const import (
     DOMAIN,
     EVENT_COMMAND_RUN,
     HOME_ASSISTANT_AGENT,
-    SPEECH_QUALITY_BITRATES,
     SPEECH_QUALITY_DEFAULT,
+    SPEECH_QUALITY_ENCODINGS,
+    SpeechEncoding,
 )
 from .entity import WatchEntity, entity_prefix
 from .session import PipelineStillRunning
@@ -209,7 +210,7 @@ class WristTalkSatellite(WatchEntity, AssistSatelliteEntity):
             create_encoder(
                 get_ffmpeg_manager(self.hass).binary,
                 stream.extension,
-                self._speech_bitrate(),
+                self._speech_encoding(),
             ),
             say,
             lambda coro: self.hass.async_create_background_task(
@@ -220,11 +221,11 @@ class WristTalkSatellite(WatchEntity, AssistSatelliteEntity):
         await speech.start()
         return speech
 
-    def _speech_bitrate(self) -> str:
+    def _speech_encoding(self) -> SpeechEncoding:
         """The watch's "Reply voice quality" select, the default when it is not there yet."""
         entity_id = self.speech_quality_entity_id
         state = self.hass.states.get(entity_id) if entity_id else None
         quality = state.state if state is not None else SPEECH_QUALITY_DEFAULT
-        return SPEECH_QUALITY_BITRATES.get(
-            quality, SPEECH_QUALITY_BITRATES[SPEECH_QUALITY_DEFAULT]
+        return SPEECH_QUALITY_ENCODINGS.get(
+            quality, SPEECH_QUALITY_ENCODINGS[SPEECH_QUALITY_DEFAULT]
         )

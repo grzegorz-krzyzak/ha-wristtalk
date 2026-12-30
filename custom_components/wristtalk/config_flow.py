@@ -27,7 +27,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 from homeassistant.util import dt as dt_util
-import voluptuous as vol
+import probatio
 
 from . import watch_state
 from .const import (
@@ -77,16 +77,18 @@ def _known_urls(hass: HomeAssistant) -> list[str]:
     return urls
 
 
-def _schema(hass: HomeAssistant, pipeline: str | None, url: str | None) -> vol.Schema:
+def _schema(
+    hass: HomeAssistant, pipeline: str | None, url: str | None
+) -> probatio.Schema:
     urls = _known_urls(hass)
-    return vol.Schema(
+    return probatio.Schema(
         {
-            vol.Required(CONF_PIPELINE, default=pipeline): SelectSelector(
+            probatio.Required(CONF_PIPELINE, default=pipeline): SelectSelector(
                 SelectSelectorConfig(
                     options=_pipeline_options(hass), mode=SelectSelectorMode.DROPDOWN
                 )
             ),
-            vol.Required(
+            probatio.Required(
                 CONF_URL, default=url or (urls[0] if urls else "")
             ): SelectSelector(
                 SelectSelectorConfig(
@@ -265,7 +267,9 @@ class PairingSteps:
         )
         return self.async_show_form(  # type: ignore[attr-defined]
             step_id="code",
-            data_schema=vol.Schema({vol.Required(CONF_CODE, default=""): str}),
+            data_schema=probatio.Schema(
+                {probatio.Required(CONF_CODE, default=""): str}
+            ),
             description_placeholders={"watches": watches or "-"},
             errors=errors,
         )

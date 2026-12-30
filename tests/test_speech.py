@@ -9,6 +9,7 @@ from unittest.mock import patch
 from homeassistant.core import HomeAssistant
 import pytest
 
+from custom_components.wristtalk.const import SPEECH_QUALITY_ENCODINGS
 from custom_components.wristtalk.speech import (
     FfmpegEncoder,
     SpeechError,
@@ -180,7 +181,7 @@ async def test_whole_waits_then_202(hass: HomeAssistant) -> None:
 
 
 def test_ffmpeg_is_told_the_input_format() -> None:
-    args = create_encoder("ffmpeg", "mp3", "10k").args()
+    args = create_encoder("ffmpeg", "mp3", SPEECH_QUALITY_ENCODINGS["fast"]).args()
     assert args[args.index("-i") - 8 : args.index("-i")] == [
         "-f",
         "mp3",
@@ -192,9 +193,28 @@ def test_ffmpeg_is_told_the_input_format() -> None:
         "+nobuffer",
     ]
     # An unknown format: ffmpeg finds it itself
-    args = FfmpegEncoder("ffmpeg", "xyz", "10k").args()
+    args = FfmpegEncoder("ffmpeg", "xyz", SPEECH_QUALITY_ENCODINGS["fast"]).args()
     assert args[args.index("-i") - 1] == "error"
     assert args[args.index("-b:a") + 1] == "10k"
+
+
+@pytest.mark.parametrize(
+    ("quality", "expected"),
+    [
+        # At 10 kbit/s the speech mode at 16 kHz sounded best - `audio` crackles there
+        ("fast", ("10k", "16000", "voip", "8000")),
+        # Above it `audio` at 24 kHz (the band up to 12 kHz): `voip` sounded metallic
+        ("balanced", ("16k", "24000", "audio", "12000")),
+        ("best", ("24k", "24000", "audio", "12000")),
+    ],
+)
+def test_each_quality_has_its_encoding(quality: str, expected: tuple[str, ...]) -> None:
+    args = create_encoder("ffmpeg", "mp3", SPEECH_QUALITY_ENCODINGS[quality]).args()
+    got = tuple(
+        args[args.index(flag) + 1]
+        for flag in ("-b:a", "-ar", "-application", "-cutoff")
+    )
+    assert got == expected
 
 
 @pytest.mark.skipif(
@@ -202,7 +222,7 @@ def test_ffmpeg_is_told_the_input_format() -> None:
 )
 async def test_closing_stops_a_running_ffmpeg(hass: HomeAssistant) -> None:
     """A new command while ffmpeg waits for the text: the process is killed, not left behind."""
-    encoder = FfmpegEncoder("ffmpeg", "mp3", "10k")
+    encoder = FfmpegEncoder("ffmpeg", "mp3", SPEECH_QUALITY_ENCODINGS["fast"])
     speech = SpeechStream(
         encoder,
         _nothing,

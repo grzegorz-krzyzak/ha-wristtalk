@@ -17,6 +17,7 @@ import struct
 import time
 from typing import Any, Protocol
 
+from .const import SpeechEncoding
 from .measure import track
 
 _LOGGER = logging.getLogger(__name__)
@@ -75,12 +76,13 @@ class Encoder(Protocol):
 
 
 class FfmpegEncoder:
-    """One ffmpeg process: stdin the TTS engine's format, stdout Ogg/Opus 16 kHz mono in small pages."""
+    """One ffmpeg process: stdin the TTS engine's format, stdout Ogg/Opus mono in small pages, encoded as
+    the watch's "Reply voice quality" asks (`SpeechEncoding`)."""
 
-    def __init__(self, binary: str, extension: str, bitrate: str) -> None:
+    def __init__(self, binary: str, extension: str, encoding: SpeechEncoding) -> None:
         self._binary = binary
         self._extension = extension
-        self._bitrate = bitrate
+        self._encoding = encoding
         self._process: asyncio.subprocess.Process | None = None
 
     def args(self) -> list[str]:
@@ -108,17 +110,17 @@ class FfmpegEncoder:
             "-ac",
             "1",
             "-ar",
-            "16000",
+            str(self._encoding.sample_rate),
             "-c:a",
             "libopus",
             "-b:a",
-            self._bitrate,
+            self._encoding.bitrate,
             "-application",
-            "voip",
-            # The whole speech band (wideband, up to 8 kHz): at a low bitrate Opus narrows it by
-            # itself, which sounds "from a cardboard box" (heard at 8 kbit/s)
+            self._encoding.application,
+            # The whole band of the sample rate (up to 8 kHz at 16 kHz, 12 kHz at 24 kHz): at a low
+            # bitrate Opus narrows it by itself, which sounds "from a cardboard box" (heard at 8 kbit/s)
             "-cutoff",
-            "8000",
+            str(self._encoding.cutoff),
             # Pages of 0.2 s, each written as soon as it is full
             "-page_duration",
             "200000",
@@ -175,8 +177,8 @@ class FfmpegEncoder:
         await self._process.wait()
 
 
-def create_encoder(binary: str, extension: str, bitrate: str) -> Encoder:
-    return FfmpegEncoder(binary, extension, bitrate)
+def create_encoder(binary: str, extension: str, encoding: SpeechEncoding) -> Encoder:
+    return FfmpegEncoder(binary, extension, encoding)
 
 
 class _Stalled(Exception):
